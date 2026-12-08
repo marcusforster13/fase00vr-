@@ -1,0 +1,22 @@
+{
+ "instrutor": {
+  "arquivo": "personagens/instrutor.glb",
+  "animacoes": [
+   "parada",
+   "falando",
+   "andando",
+   "apontando"
+  ]
+ },
+ "instrutor_tiro": {
+  "arquivo": "personagens/instrutor_tiro.glb",
+  "animacoes": [
+   "parada",
+   "falando",
+   "andando",
+   "apontando",
+   "nervoso",
+   "rendido"
+  ]
+ }
+}

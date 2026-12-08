@@ -1,0 +1,21 @@
+# gerados automaticamente a partir da cena principal (refeitos pelo atualizar_tudo.ps1)
+01_Cena_Render_Cycles/*.blend
+02_Cena_VR_Otimizada/*.blend
+02_Cena_VR_Otimizada/*.glb
+02_Cena_VR_Otimizada/*.fbx
+02_Cena_VR_Otimizada/texturas/
+02_Cena_VR_Otimizada/RELATORIO_VR.txt
+04_ThreeJS/*.blend
+04_ThreeJS/hdri/
+# downloads originais do Rocketbox (baixaveis de novo pelo LEIA-ME de 07_Personagens)
+07_Personagens/rocketbox/
+07_Personagens/_texturas_web/
+
+# logs e temporarios
+*.blend1
+*.log
+*_log.txt
+.claude/
+__pycache__/
+Thumbs.db
+desktop.ini

@@ -1,0 +1,261 @@
+{
+ "gerado_em": "2026-12-08 15:38",
+ "qualidade": "alta",
+ "lightmaps": {
+  "01_Rua_Estatico": {
+   "lm": "lightmaps/LM_01_Rua.png",
+   "max": 1.2371
+  },
+  "02_Patio_Estatico": {
+   "lm": "lightmaps/LM_02_Patio.png",
+   "max": 1.20431
+  },
+  "03_Sala_Estatico": {
+   "lm": "lightmaps/LM_03_Sala.png",
+   "max": 2.16798
+  },
+  "04_Sala_Moveis_Estatico": {
+   "lm": "lightmaps/LM_04_Sala_Moveis.png",
+   "max": 0.68953
+  },
+  "05_Estande_Estatico": {
+   "lm": "lightmaps/LM_05_Estande.png",
+   "max": 1.29163
+  },
+  "06_Detalhes_Estatico": {
+   "lm": "lightmaps/LM_06_Detalhes.png",
+   "max": 1.48288
+  },
+  "10_Viatura_Estatico": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_1": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_2": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_3": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_4": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_5": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  },
+  "Giroflex_Lente_6": {
+   "lm": "lightmaps/LM_10_Viatura.png",
+   "max": 1.41701
+  }
+ },
+ "lightmap_ganho": 3.14159,
+ "exposicao": 1.0,
+ "glb_bytes": 29285456,
+ "env": "env/noite_1k.hdr",
+ "env_intensidade": 0.35,
+ "cameras": {
+  "Camera_Portao": {
+   "pos": [
+    0.0,
+    1.6,
+    2.2
+   ],
+   "alvo": [
+    0.0,
+    1.4361,
+    -7.7987
+   ]
+  },
+  "Camera_Patio": {
+   "pos": [
+    4.0,
+    1.6,
+    -0.5
+   ],
+   "alvo": [
+    -3.5258,
+    1.6,
+    -7.085
+   ]
+  },
+  "Camera_Sala": {
+   "pos": [
+    -8.9,
+    1.6,
+    -7.0
+   ],
+   "alvo": [
+    -15.2932,
+    0.7661,
+    -14.6441
+   ]
+  },
+  "Camera_Deposito": {
+   "pos": [
+    -10.0,
+    1.6,
+    -12.2
+   ],
+   "alvo": [
+    -15.8975,
+    0.6564,
+    -20.2206
+   ]
+  },
+  "Camera_Estande": {
+   "pos": [
+    9.0,
+    1.6,
+    -16.2
+   ],
+   "alvo": [
+    9.0,
+    1.2612,
+    -26.1943
+   ]
+  }
+ },
+ "giroflex": {
+  "vermelho": [
+   11.35,
+   1.7204,
+   -6.45
+  ],
+  "azul": [
+   11.35,
+   1.7204,
+   -7.15
+  ]
+ },
+ "luz_dinamica": 1.0,
+ "pontos": {
+  "Inicio": {
+   "pos": [
+    0.0,
+    0.0,
+    1.6
+   ],
+   "rz": -3.1416
+  },
+  "Anel_A": {
+   "pos": [
+    0.0,
+    0.0,
+    -6.0
+   ],
+   "rz": -3.1416
+  },
+  "Anel_B": {
+   "pos": [
+    -4.6,
+    0.0,
+    -3.0
+   ],
+   "rz": -1.5708
+  },
+  "Marcador_Viatura": {
+   "pos": [
+    11.6,
+    0.0,
+    -6.8
+   ],
+   "rz": -3.1416
+  },
+  "Marcador_Sala": {
+   "pos": [
+    -7.4,
+    0.0,
+    -10.0
+   ],
+   "rz": 1.5708
+  },
+  "Marcador_Estande": {
+   "pos": [
+    3.65,
+    0.0,
+    -14.5
+   ],
+   "rz": 0.0
+  },
+  "Instrutor": {
+   "pos": [
+    -5.6,
+    0.0,
+    -10.4
+   ],
+   "rz": 1.5708
+  },
+  "Instrutor_Tiro": {
+   "pos": [
+    6.6,
+    0.0,
+    -16.6
+   ],
+   "rz": -2.8501
+  },
+  "Abordagem": {
+   "pos": [
+    7.5,
+    0.0,
+    -11.0
+   ],
+   "rz": 0.0
+  },
+  "Baia_1": {
+   "pos": [
+    5.0,
+    0.0,
+    -18.15
+   ],
+   "rz": -3.1416
+  },
+  "Alvo_1": {
+   "pos": [
+    5.0,
+    0.0,
+    -24.7
+   ],
+   "rz": 0.0
+  },
+  "Baia_2": {
+   "pos": [
+    9.0,
+    0.0,
+    -18.15
+   ],
+   "rz": -3.1416
+  },
+  "Alvo_2": {
+   "pos": [
+    9.0,
+    0.0,
+    -27.2
+   ],
+   "rz": 0.0
+  },
+  "Baia_3": {
+   "pos": [
+    13.0,
+    0.0,
+    -18.15
+   ],
+   "rz": -3.1416
+  },
+  "Alvo_3": {
+   "pos": [
+    13.0,
+    0.0,
+    -29.7
+   ],
+   "rz": 0.0
+  }
+ },
+ "maquinas": 0
+}

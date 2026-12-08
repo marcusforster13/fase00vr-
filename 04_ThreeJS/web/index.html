@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fase 00 · Treinamento básico · treinamento VR</title>
+<style>
+  :root{--ink:#efe9df;--mute:#a7a194;--amber:#f0a340;--panel:rgba(12,15,24,.86);--line:rgba(239,233,223,.14);
+        --sans:"Segoe UI",system-ui,sans-serif;--mono:Consolas,"DM Mono",ui-monospace,monospace}
+  html,body{margin:0;height:100%;background:#a9c4e0;color:var(--ink);font-family:var(--sans);overflow:hidden}
+  canvas{display:block;touch-action:none;cursor:grab}
+  /* tela de carregamento com o logo da XPTO (imagem original) e o progresso real do download */
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#f5f7fa;z-index:1000;transition:opacity .6s;font-family:var(--sans)}
+  #loading.fim{opacity:0;pointer-events:none}
+  #loading .ld{width:min(440px,calc(100% - 32px));text-align:center}
+  #loading img{width:100%;height:auto;display:block;margin:0 auto 26px}
+  #loading .ldt{color:#0b1453;font:600 15px/1.4 var(--sans);letter-spacing:.02em;margin-bottom:18px}
+  #loading .ldbar{height:8px;border-radius:4px;background:#dde5ec;overflow:hidden}
+  #loading .ldbar i{display:block;height:100%;width:0;background:#00d3e4;border-radius:4px;transition:width .25s}
+  #loading .ldinfo{display:flex;justify-content:space-between;gap:12px;margin-top:10px;color:#4a5568;font:500 13px/1.4 var(--mono)}
+  #loading .ldinfo b{color:#0b1453;font-weight:600}
+  #hud{position:fixed;left:16px;top:16px;width:min(340px,calc(100% - 32px));background:var(--panel);backdrop-filter:blur(8px);
+       border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:grid;gap:10px;font-size:13px;z-index:5;box-sizing:border-box}
+  .eyebrow{margin:0;font:500 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
+  h1{margin:0;font-size:22px;line-height:1.1}
+  dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px}
+  dt{font:500 12px/1.5 var(--mono)} dd{margin:0;color:var(--mute)}
+  label{display:grid;grid-template-columns:120px 1fr;align-items:center;gap:8px;color:var(--mute)}
+  input[type=range]{width:100%;accent-color:var(--amber)}
+  .row{display:flex;flex-wrap:wrap;gap:6px}
+  button{font:600 12px/1 var(--sans);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:3px;padding:8px 10px;cursor:pointer}
+  button:hover,button.on{border-color:var(--amber)} button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  .count{margin:0;font:500 12px/1 var(--mono)} .help{margin:0;padding-top:8px;border-top:1px solid var(--line);color:var(--mute)}
+  .help b{color:var(--ink);font-family:var(--mono);font-weight:500}
+  #hud.min > :not(.eyebrow):not(#acoes){display:none} #hud.min #acoes button:not(#bMin):not(#bTrein){display:none}
+  #statusTrein{position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 12px;font:500 12px/1.6 var(--mono);z-index:5;max-width:calc(100% - 32px)}
+  #statusTrein b{color:var(--amber)}
+  #legendaHTML{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);width:min(900px,calc(100% - 32px));box-sizing:border-box;background:rgba(5,7,12,.88);border:1px solid var(--line);border-radius:6px;padding:12px 18px;font-size:17px;line-height:1.45;z-index:6}
+  #legendaHTML b{color:var(--amber)}
+  #relatorioHTML{position:fixed;inset:4% max(16px,8%);overflow:auto;background:rgba(11,14,22,.97);border:1px solid var(--line);border-radius:6px;padding:20px 26px;z-index:20;font-size:14px;line-height:1.5}
+  #relatorioHTML h2{margin:0 0 6px;color:var(--amber)} #relatorioHTML h3{margin:16px 0 4px;font-size:15px}
+  #relatorioHTML h3 small{color:var(--mute);font:500 12px var(--mono)} #relatorioHTML ul{margin:0;padding-left:18px}
+  #relatorioHTML li.ok{color:#9fd49a} #relatorioHTML li.nao{color:var(--mute)} #relatorioHTML em{color:var(--mute)}
+  #relatorioHTML a{color:#5cf0ff}
+  /* controles de toque (celular e tablet): analogico para andar e botoes de acao */
+  #toque{display:none}
+  body.toque #toque{display:block}
+  #stick{position:fixed;left:18px;bottom:84px;width:128px;height:128px;border-radius:50%;background:rgba(12,15,24,.45);border:1px solid rgba(239,233,223,.35);z-index:7;touch-action:none}
+  #stick i{position:absolute;left:39px;top:39px;width:50px;height:50px;border-radius:50%;background:rgba(240,163,64,.75);pointer-events:none}
+  #botoesToque{position:fixed;right:14px;bottom:84px;display:grid;grid-template-columns:repeat(2,64px);gap:8px;z-index:7}
+  #botoesToque button{height:52px;background:rgba(12,15,24,.7);font-size:12px;padding:4px;border-color:rgba(239,233,223,.35)}
+  body.toque #legendaHTML{bottom:226px}
+  body.toque #statusTrein{bottom:auto;top:16px}
+  @media (max-width:700px){ #hud{top:10px;left:10px;padding:10px 12px} h1{font-size:18px} #legendaHTML{font-size:15px} }
+</style>
+</head>
+<body>
+<div id="loading"><div class="ld"><img src="img/logo_xpto.png" alt="XPTO inc." width="788" height="208">
+  <div class="ldt">Fase 00 · Treinamento básico em realidade virtual</div>
+  <div class="ldbar"><i id="ldfill"></i></div>
+  <div class="ldinfo"><span id="ldmsg">Preparando…</span><b id="pct">0%</b></div></div></div>
+
+<aside id="hud">
+  <p class="eyebrow">Treinamento VR · comece por aqui · <span id="versao"></span></p>
+  <h1>Fase 00 · Treinamento básico</h1>
+  <dl>
+    <dt>Arrastar</dt><dd>olhar ao redor</dd>
+    <dt>W A S D</dt><dd>andar · Shift corre · setas giram</dd>
+    <dt>Clique</dt><dd>ler um marcador · falar · abrir porta · pegar objeto</dd>
+    <dt>T · K</dt><dd>menu (rádio, checklist) · checklist</dd>
+    <dt>F · Q · R</dt><dd>lanterna · sacar/guardar a arma (clique dispara) · recarregar</dd>
+    <dt>VR</dt><dd>analógico esquerdo anda, direito gira · gatilho direito teleporta e usa · Y ou B menu · grip lanterna · A arma · apertar o analógico direito recarrega</dd>
+    <dt>Celular</dt><dd>arraste para olhar · círculo à esquerda anda · toque para usar · botões à direita</dd>
+  </dl>
+  <label>Exposição <input id="exp" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+  <label>Luz pré-calculada <input id="lmg" type="range" min="0" max="3" step="0.05" value="1"></label>
+  <div class="row" id="vistas"></div>
+  <div class="row" id="acoes">
+    <button id="bLant" type="button">Lanterna</button>
+    <button id="bGiro" type="button">Giroflex</button>
+    <button id="bMarc" type="button" class="on">Marcadores</button>
+    <button id="bMin" type="button">Recolher</button>
+  </div>
+  <p class="count"><span id="count">0</span> marcadores lidos</p>
+  <p class="help">Situação fictícia, sem órgãos ou pessoas reais. Ensina os controles usados nas fases 01 a 06.<br>Viatura: Comrade1280 (Sketchfab, CC-BY 4.0), modificada · Texturas: Poly Haven (CC0) · Personagens: Microsoft Rocketbox (MIT)</p>
+</aside>
+<div id="statusTrein" hidden></div>
+<div id="legendaHTML" hidden></div>
+<div id="relatorioHTML" hidden></div>
+<div id="toque">
+  <div id="stick"><i></i></div>
+  <div id="botoesToque">
+    <button type="button" id="tMenu">Menu</button><button type="button" id="tLant">Lanterna</button>
+    <button type="button" id="tArma">Arma</button><button type="button" id="tRec">Recarregar</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const $ = id => document.getElementById(id);
+const VERSAO = '1208-1726';      // carimbada por carimbar_versao.py a cada envio; entra no endereco dos arquivos para o navegador nao usar copia antiga
+window.__versao = VERSAO; window.__arq = {};
+// endereco de um arquivo com a marca do conteudo dele: muda so quando o arquivo muda (o resto fica guardado no navegador)
+const H = window.__h = p => p + '?h=' + (window.__arq[p] || VERSAO);
+$('versao').textContent = 'versão ' + VERSAO;
+// Ao abrir, confere no servidor (sem usar copia guardada) se ha versao mais nova que esta pagina; se houver, recarrega
+// sozinha com o numero novo no endereco. Assim o navegador do Quest nunca fica preso numa pagina antiga.
+try {
+  const info = await fetch('versao.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
+  window.__arq = info.arquivos || {}; const nova = info.versao;
+  const u = new URL(location.href);
+  if (nova && nova !== VERSAO && u.searchParams.get('_') !== nova) { u.searchParams.set('_', nova); location.replace(u); await new Promise(() => { }); }
+} catch (e) { }
+const CFG = await fetch(H('cena.json')).then(r => r.json());
+// celular/tablet: tela de toque sem mouse
+const TOQUE = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+window.__toque = TOQUE;
+// o painel lateral comeca recolhido (o aluno iniciante ve so o treinamento); o botao Painel abre
+$('hud').classList.add('min'); $('bMin').textContent = 'Painel';
+if (TOQUE) document.body.classList.add('toque');
+
+/* ---------- renderer e cena (dia) ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = CFG.exposicao ?? .9;
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa9c4e0);
+scene.fog = new THREE.FogExp2(0xc4d2e0, 0.0035);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 300);
+camera.position.set(0, 1.6, 0);
+const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+scene.add(new THREE.HemisphereLight(0xc8d8f0, 0x6a6052, 0.45));   // preenchimento para o que nao tem lightmap (dia)
+
+/* ceu desenhado (reserva) e, quando carrega, o ceu de verdade (HDRI) numa cupula. Tecla C alterna. */
+const ceu = new THREE.Mesh(new THREE.SphereGeometry(250, 64, 32), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { uTempo: { value: 0 } },
+  vertexShader: `varying vec3 vDir;
+    void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+  fragmentShader: `varying vec3 vDir; uniform float uTempo;
+    void main(){
+      vec3 d = normalize(vDir); float h = d.y;
+      vec3 zen = vec3(0.16, 0.32, 0.62), meio = vec3(0.36, 0.55, 0.80), hor = vec3(0.74, 0.80, 0.86);
+      vec3 col = mix(hor, meio, smoothstep(0.0, 0.22, h));
+      col = mix(col, zen, smoothstep(0.22, 0.9, h));
+      if (h < 0.0) col = mix(hor, vec3(0.45, 0.43, 0.40), smoothstep(0.0, -0.2, h));
+      vec2 pn = d.xz / max(0.08, d.y) * 1.6 + vec2(uTempo * 0.004, 0.0);
+      float nv = sin(pn.x * 1.3) * sin(pn.y * 1.7) + 0.5 * sin(pn.x * 3.1 + 1.3) * sin(pn.y * 2.7 + 0.4);
+      col = mix(col, vec3(0.94, 0.95, 0.97), smoothstep(0.55, 1.1, nv) * smoothstep(0.05, 0.3, h) * 0.75);
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+ceu.renderOrder = -1; ceu.frustumCulled = false; scene.add(ceu);
+const ceuProcedural = ceu.material; let ceuHdri = null;
+if (CFG.env) {
+  new RGBELoader().load(H(CFG.env), tex => {
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(tex).texture;
+  });
+  // ceu de verdade (HDRI so de ceu, 2k) girado para o sol do HDRI coincidir com o sol do bake (sombras)
+  new RGBELoader().load(H(CFG.env.replace('_1k', '_2k')), tex => {
+    ceuHdri = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false });
+    ceuHdri.color.setScalar(.85);
+    ceu.material = ceuHdri; ceu.rotation.y = -2.81;
+  });
+}
+function alternarCeu() { if (ceuHdri) ceu.material = ceu.material === ceuHdri ? ceuProcedural : ceuHdri; }
+
+/* ---------- carregar cena e lightmaps ---------- */
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+// progresso real: o cenario (cena.glb) pesa ~80% do download e os mapas de luz ~18%; o resto e montar a cena
+const progresso = { glb: 0, lm: 0 }, mb = b => (b / 1048576).toFixed(1).replace('.', ','), totalGlb = CFG.glb_bytes || 0;
+function mostrarProgresso(msg) {
+  const p = Math.min(99, Math.round((progresso.glb * .8 + progresso.lm * .18) * 100));
+  $('pct').textContent = p + '%'; $('ldfill').style.width = p + '%'; if (msg) $('ldmsg').textContent = msg;
+}
+const gltf = await new GLTFLoader().setDRACOLoader(draco).loadAsync(H('cena.glb'), e => {
+  const total = e.total || totalGlb;
+  if (total) { progresso.glb = Math.min(1, e.loaded / total); mostrarProgresso(`Baixando o cenário · ${mb(Math.min(e.loaded, total))} de ${mb(total)} MB`); }
+  else mostrarProgresso(`Baixando o cenário · ${mb(e.loaded)} MB`);
+});
+progresso.glb = 1;
+const tl = new THREE.TextureLoader(), lmTex = {}, lmLista = [...new Set(Object.values(CFG.lightmaps).map(v => v.lm))];
+let lmProntos = 0; mostrarProgresso(`Carregando a iluminação · 0 de ${lmLista.length}`);
+await Promise.all(lmLista.map(f =>
+  tl.loadAsync(H(f)).then(t => { t.flipY = false; t.channel = 1; t.colorSpace = THREE.SRGBColorSpace; lmTex[f] = t;
+    progresso.lm = ++lmProntos / lmLista.length; mostrarProgresso(`Carregando a iluminação · ${lmProntos} de ${lmLista.length}`); })));
+mostrarProgresso('Montando a cena…');
+
+const lmMats = [], lentes = [], colisores = [];
+// objetos que se movem (portas, objetos da mesa, personagens) nao tem lightmap: recebem uma luz ambiente uniforme
+const lmBranco = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); lmBranco.needsUpdate = true; lmBranco.channel = 0;
+let _envSala = null; const envSala = () => _envSala || (_envSala = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture);
+const iluminar = m => { if (!m.lightMap) { m.lightMap = lmBranco; m.lightMapIntensity = CFG.luz_dinamica ?? 1.0; } return m; };
+gltf.scene.traverse(o => {
+  if (!o.isMesh) return;
+  let p = o, lm = null, estatico = false, deposito = false;
+  while (p) { lm = lm || CFG.lightmaps[p.name]; estatico = estatico || /_Estatico/.test(p.name); deposito = deposito || /I_Chave_Estande/.test(p.name); p = p.parent; }
+  const conv = m0 => {
+    const m = m0.clone();
+    if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.45; m.roughness = 0.05; }
+    m.envMapIntensity = /Vidro_Janela/.test(m.name) ? .9 : (CFG.env_intensidade ?? 0.35);
+    if (lm && o.geometry.attributes.uv1) {
+      m.lightMap = lmTex[lm.lm]; m.userData.lmBase = lm.max * CFG.lightmap_ganho;
+      m.lightMapIntensity = m.userData.lmBase; lmMats.push(m);
+    } else if (!lm) { iluminar(m); if (deposito) m.lightMapIntensity *= .25; }      // chave no deposito escuro: so aparece com a lanterna
+    if (/Metal_Escovado|Chave_Latao/.test(m.name)) { m.userData.metal = 1; }
+    if (m.userData.metal) { m.metalness = .9; m.envMap = envSala(); m.envMapIntensity = .6; }
+    if (m.normalMap && /disp/i.test(m.normalMap.name)) m.normalMap = null;
+    return m;
+  };
+  o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+  if (/^Giroflex_Lente_(\d)/.test(o.name)) lentes.push(o);
+  if (estatico) { o.geometry.computeBoundsTree(); colisores.push(o); }
+});
+scene.add(gltf.scene);
+
+/* ---------- colisao: malha simplificada (uma caixa por parede/movel/carro), invisivel ---------- */
+let alvosCol = colisores, colisaoAtiva = true;
+try {
+  const col = await new GLTFLoader().loadAsync(H('colisao.glb'));
+  col.scene.updateMatrixWorld(true);
+  const ms = []; col.scene.traverse(o => { if (o.isMesh) { o.geometry.computeBoundsTree(); ms.push(o); } });
+  if (ms.length) alvosCol = ms;
+} catch (e) { console.warn('colisao.glb nao encontrado; usando a geometria da cena para colisao'); }
+const rayC = new THREE.Raycaster(); rayC.firstHitOnly = true;
+const BAIXO = new THREE.Vector3(0, -1, 0), RAIO = 0.3, ALTURAS = [0.45, 1.2];
+const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Vector3();
+function mover(dx, dz) {
+  if (!colisaoAtiva) { rig.position.x += dx; rig.position.z += dz; return; }
+  camera.getWorldPosition(V1);
+  _m.set(dx, 0, dz);
+  for (let it = 0; it < 2 && _m.lengthSq() > 1e-10; it++) {
+    _d.copy(_m).normalize(); let hit = null;
+    for (const h of ALTURAS) {
+      _o.set(V1.x, rig.position.y + h, V1.z); rayC.set(_o, _d); rayC.far = _m.length() + RAIO;
+      const r = rayC.intersectObjects(alvosCol, false)[0];
+      if (r && r.face && (!hit || r.distance < hit.distance)) hit = r;
+    }
+    if (!hit) break;
+    const livre = Math.max(0, hit.distance - RAIO);
+    rig.position.addScaledVector(_d, livre); V1.addScaledVector(_d, livre);
+    _m.addScaledVector(_d, -livre);
+    _n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld); _n.y = 0;
+    if (_n.lengthSq() < 1e-6) { _m.set(0, 0, 0); break; }
+    _n.normalize(); _m.addScaledVector(_n, -_m.dot(_n));          // desliza ao longo da parede
+  }
+  rig.position.x += _m.x; rig.position.z += _m.z;
+  seguirChao();
+}
+function seguirChao() {
+  camera.getWorldPosition(V1);
+  _o.set(V1.x, rig.position.y + 1.0, V1.z); rayC.set(_o, BAIXO); rayC.far = 4;
+  const r = rayC.intersectObjects(alvosCol, false)[0];
+  if (r && r.point.y - rig.position.y < 0.45) rig.position.y += (r.point.y - rig.position.y) * 0.35;   // degraus ate 45 cm
+}
+window.__casa = { rig, camera, mover, ver(x, z, y, p = 0) { rig.position.set(x, 0, z); yaw = y; pitch = p; }, get colisao() { return colisaoAtiva; }, get alvos() { return alvosCol.length; } };   // diagnostico
+$('pct').textContent = '100%'; $('ldfill').style.width = '100%'; $('ldmsg').textContent = 'Pronto';
+setTimeout(() => { $('loading').classList.add('fim'); setTimeout(() => $('loading').remove(), 700); }, 250);
+
+/* ---------- luzes dinamicas: giroflex da viatura e lanterna ---------- */
+const giro = {};
+for (const [k, cor] of [['vermelho', 0xff1a10], ['azul', 0x2050ff]]) {
+  const l = new THREE.PointLight(cor, 0, 9, 2);
+  if (CFG.giroflex?.[k]) l.position.fromArray(CFG.giroflex[k]);
+  scene.add(l); giro[k] = l;
+}
+let giroOn = false;
+const lanterna = new THREE.SpotLight(0xfff2dd, 0, 28, 0.32, 0.5, 2);
+const alvoLant = new THREE.Object3D(); alvoLant.position.set(0, 0, -1);
+lanterna.target = alvoLant; camera.add(lanterna, alvoLant);
+let lantOn = false;
+function setLanterna(on, pai) {
+  if (on && window.__trein?.podeLanterna && !window.__trein.podeLanterna()) return;
+  lantOn = on; lanterna.intensity = on ? 40 : 0; $('bLant').classList.toggle('on', on);
+  if (pai && lanterna.parent !== pai) { pai.add(lanterna, alvoLant); }
+  window.__trein?.lanterna?.(on);
+}
+
+/* ---------- marcadores (estacao 3): viatura, sala de instrucao e estande ---------- */
+const P = n => CFG.pontos?.[n]?.pos || [0, 0, 0];
+const INFO = [
+  { tag: 'Marcador', title: 'Viatura', pos: [P('Marcador_Viatura')[0], 2.5, P('Marcador_Viatura')[2]],
+    body: 'Nas fases você chega de viatura. O giroflex (tecla G no computador) mostra que a polícia está no local. Marcadores como este explicam lugares e objetos: leia todos antes de agir.' },
+  { tag: 'Marcador', title: 'Sala de instrução', pos: [P('Marcador_Sala')[0], 2.2, P('Marcador_Sala')[2]],
+    body: 'Aqui você vai abrir uma porta, pegar objetos e usar a lanterna no depósito escuro. Portas, gavetas e objetos se usam do mesmo jeito em todas as fases: aponte e clique (ou gatilho).' },
+  { tag: 'Marcador', title: 'Estande de tiro', pos: [P('Marcador_Estande')[0], 2.4, P('Marcador_Estande')[2]],
+    body: 'No estande você treina sacar, mirar, atirar, recarregar e guardar a arma. Regra de ouro: só se atira diante de uma ameaça real, e antes de qualquer força vem a ordem verbal.' }
+];
+const hotspots = new THREE.Group(); scene.add(hotspots);
+const hitMeshes = [];
+INFO.forEach((info, i) => {
+  const g = new THREE.Group(); g.position.fromArray(info.pos);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xf0a340, transparent: true, depthWrite: false, toneMapped: false, fog: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.11, .14, 40), mat);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(.045, 20), mat);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(.4, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.userData.index = i; g.add(ring, dot, hit); g.userData = { ring, mat }; hotspots.add(g); hitMeshes.push(hit);
+});
+const pc = document.createElement('canvas'); pc.width = 1200; pc.height = 760;
+const pTex = new THREE.CanvasTexture(pc); pTex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .76), new THREE.MeshBasicMaterial({ map: pTex, transparent: true, depthTest: false, toneMapped: false, fog: false }));
+panel.renderOrder = 999; panel.visible = false; scene.add(panel);
+function wrap(g, t, x, y, w, lh) { let line = ''; for (const wd of t.split(' ')) { const s = line ? line + ' ' + wd : wd; if (g.measureText(s).width > w && line) { g.fillText(line, x, y); y += lh; line = wd; } else line = s; } if (line) g.fillText(line, x, y); }
+function drawPanel(i) {
+  const g = pc.getContext('2d'), f = INFO[i];
+  g.clearRect(0, 0, 1200, 760); g.fillStyle = 'rgba(11,14,22,.94)'; g.beginPath(); g.roundRect(0, 0, 1200, 760, 18); g.fill();
+  g.fillStyle = '#f0a340'; g.fillRect(64, 64, 8, 64); g.font = '500 26px Consolas, monospace'; g.fillText(f.tag.toUpperCase(), 96, 92);
+  g.fillStyle = '#efe9df'; g.font = '700 56px "Segoe UI", sans-serif'; g.fillText(f.title, 96, 150);
+  g.fillStyle = 'rgba(239,233,223,.86)'; g.font = '400 34px "Segoe UI", sans-serif'; wrap(g, f.body, 96, 230, 1008, 48);
+  g.fillStyle = 'rgba(239,233,223,.5)'; g.font = '500 22px Consolas, monospace'; g.fillText(TOQUE ? 'toque para fechar' : 'gatilho ou clique para fechar', 96, 704);
+  g.textAlign = 'right'; g.fillText('Fase 00 · treinamento básico', 1136, 704); g.textAlign = 'left'; pTex.needsUpdate = true;
+}
+const lidos = new Set(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+// a 'camera' do usuario recebe a pose do headset a cada quadro (ja com a rotacao do rig)
+const viewer = () => camera;
+function showPanel(i) {
+  drawPanel(i); const c = viewer(); c.getWorldPosition(V1); c.getWorldDirection(V2); V2.y = 0; V2.normalize();
+  panel.position.copy(V1).addScaledVector(V2, 1.3); panel.position.y = V1.y - .05; panel.lookAt(V1.x, panel.position.y, V1.z); panel.visible = true;
+  lidos.add(i); hotspots.children[i].userData.mat.color.set(0x8f8a80); $('count').textContent = `${lidos.size} / ${INFO.length}`;
+  window.__trein?.marcador?.(i, lidos.size, INFO.length);
+}
+$('count').textContent = `0 / ${INFO.length}`;
+
+/* ---------- pontos de vista ---------- */
+let yaw = 0, pitch = 0;
+function irPara(nome) {
+  const c = CFG.cameras[nome]; if (!c) return;
+  const [x, y, z] = c.pos, [ax, ay, az] = c.alvo;
+  rig.position.set(x, Math.max(0, y - 1.6), z);
+  yaw = Math.atan2(-(ax - x), -(az - z)); pitch = Math.atan2(ay - y, Math.hypot(ax - x, az - z));
+}
+// leva a pessoa a um ponto P_<nome> da cena, olhando para onde o ponto aponta
+function irPonto(nome) {
+  const p = CFG.pontos?.[nome]; if (!p) return;
+  rig.position.set(p.pos[0], 0, p.pos[2]); rig.rotation.y = 0; yaw = p.rz + Math.PI; pitch = 0;
+}
+const NOMES = { Camera_Portao: 'Portão', Camera_Patio: 'Pátio', Camera_Sala: 'Sala', Camera_Deposito: 'Depósito', Camera_Estande: 'Estande', Camera_Planta: 'Planta', Camera_Aerea: 'Aérea' };
+Object.keys(CFG.cameras).filter(k => !/Planta|Aerea/.test(k)).forEach((k, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = `${i + 1} · ${NOMES[k] || k}`;
+  b.onclick = () => irPara(k); $('vistas').appendChild(b);
+});
+if (CFG.pontos?.Inicio) irPonto('Inicio'); else irPara(Object.keys(CFG.cameras)[0]);
+
+/* ---------- controles do computador ---------- */
+const keys = new Set(), ray = new THREE.Raycaster(); ray.firstHitOnly = true;
+let drag = null, inverterOlhar = 1;     // tecla I inverte a direcao de arrastar
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return; keys.add(e.code);
+  window.__som?.desbloquear?.();
+  if (e.repeat) return;
+  if (e.code === 'KeyF') setLanterna(!lantOn, camera);
+  if (e.code === 'KeyG') toggleGiro();
+  if (e.code === 'KeyH') toggleMarc();
+  if (e.code === 'KeyL') lmMats.forEach(m => m.lightMapIntensity = m.lightMapIntensity ? 0 : m.userData.lmBase * +$('lmg').value);
+  if (e.code === 'KeyI') inverterOlhar = -inverterOlhar;
+  if (e.code === 'KeyC') alternarCeu();
+  if (e.code === 'KeyN') colisaoAtiva = !colisaoAtiva;
+  if (e.code === 'Escape') panel.visible = false;
+});
+addEventListener('keyup', e => keys.delete(e.code));
+const el = renderer.domElement;
+el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, m: 0 }; el.setPointerCapture(e.pointerId); window.__som?.desbloquear?.(); });
+el.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.m += Math.abs(dx) + Math.abs(dy); const k = TOQUE ? .006 : .004; yaw += dx * k * inverterOlhar; pitch = Math.max(-1.4, Math.min(1.4, pitch + dy * k * inverterOlhar)); });
+el.addEventListener('pointerup', e => {
+  if (drag && drag.m < (TOQUE ? 12 : 6)) {
+    ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+    if (window.__trein?.clique(ray)) { drag = null; return; }
+    const h = hotspots.visible ? ray.intersectObjects(hitMeshes, false) : [];
+    if (h.length) showPanel(h[0].object.userData.index); else panel.visible = false;
+  }
+  drag = null;
+});
+// analogico de toque (celular): arrastar dentro do circulo anda na direcao do dedo
+const stick = { x: 0, y: 0, id: null };
+{
+  const s = $('stick'), bola = s.querySelector('i');
+  const mexer = e => { const r = s.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let x = (e.clientX - cx) / (r.width / 2), y = (e.clientY - cy) / (r.height / 2); const L = Math.hypot(x, y); if (L > 1) { x /= L; y /= L; }
+    stick.x = x; stick.y = y; bola.style.transform = `translate(${x * 39}px, ${y * 39}px)`; };
+  s.addEventListener('pointerdown', e => { stick.id = e.pointerId; try { s.setPointerCapture(e.pointerId); } catch (er) { } mexer(e); window.__som?.desbloquear?.(); });
+  s.addEventListener('pointermove', e => { if (e.pointerId === stick.id) mexer(e); });
+  const soltar = e => { if (e.pointerId !== stick.id) return; stick.id = null; stick.x = stick.y = 0; bola.style.transform = ''; };
+  s.addEventListener('pointerup', soltar); s.addEventListener('pointercancel', soltar);
+  $('tMenu').onclick = () => window.__trein?.menu();
+  $('tLant').onclick = () => setLanterna(!lantOn, camera);
+  $('tArma').onclick = () => window.__trein?.botao?.('right');
+  $('tRec').onclick = () => window.__trein?.recarregar?.();
+}
+function desktopMove(dt) {
+  let f = 0, s = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) f++; if (keys.has('KeyS') || keys.has('ArrowDown')) f--;
+  if (keys.has('KeyD')) s++; if (keys.has('KeyA')) s--;
+  if (keys.has('ArrowLeft')) yaw += 1.6 * dt; if (keys.has('ArrowRight')) yaw -= 1.6 * dt;
+  if (stick.id !== null) { f -= stick.y; s += stick.x; }
+  const v = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 8 : 4) * dt * (stick.id !== null ? .7 : 1);   // anda 4 m/s, corre 8 m/s
+  if (f || s) mover((-Math.sin(yaw) * f + Math.cos(yaw) * s) * v, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v);
+}
+
+/* ---------- controles VR: teleporte, marcadores, lanterna ---------- */
+const reticulo = new THREE.Mesh(new THREE.RingGeometry(.18, .24, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xf0a340, transparent: true, opacity: .8, depthWrite: false, fog: false }));
+reticulo.visible = false; scene.add(reticulo);
+const cmf = new XRControllerModelFactory(), tmpM = new THREE.Matrix4(), controles = [], grips = [];
+for (const i of [0, 1]) {
+  const c = renderer.xr.getController(i);
+  const linha = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0xf0a340 }));
+  linha.scale.z = 6; c.add(linha); c.userData.linha = linha;
+  c.addEventListener('selectstart', () => {
+    mirar(c);
+    window.__som?.desbloquear?.();                   // gatilho do Quest tambem libera o audio
+    if (window.__trein?.gatilho(ray, c)) return;
+    if (window.__trein?.painelAberto()) return;      // menu aberto: gatilho fora dos botoes nao teleporta
+    const h = hotspots.visible ? ray.intersectObjects(hitMeshes, false) : [];
+    if (h.length) return showPanel(h[0].object.userData.index);
+    if (panel.visible) { panel.visible = false; return; }
+    if (c.userData.mao === 'left') return;          // mao esquerda: so interage (o teleporte fica no gatilho direito)
+    const p = alvoTeleporte(c);
+    if (p) { camera.getWorldPosition(V1); rig.position.x += p.x - V1.x; rig.position.z += p.z - V1.z; rig.position.y = p.y; window.__trein?.teleporte?.(); }
+  });
+  c.addEventListener('connected', e => { c.userData.mao = e.data.handedness; });
+  // grip (qualquer mao) = lanterna, sempre. O menu do treinamento fica nos botoes Y/B (ver vrMove).
+  c.addEventListener('squeezestart', () => { window.__som?.desbloquear?.(); setLanterna(!lantOn, c); });
+  rig.add(c); controles.push(c);
+  const grip = renderer.xr.getControllerGrip(i); grip.add(cmf.createControllerModel(grip)); rig.add(grip); grips.push(grip);
+  grip.addEventListener('connected', e => { grip.userData.mao = e.data.handedness; });
+}
+function mirar(c) { mirarEm(ray, c); }
+function mirarEm(r, c) { tmpM.identity().extractRotation(c.matrixWorld); r.ray.origin.setFromMatrixPosition(c.matrixWorld); r.ray.direction.set(0, 0, -1).applyMatrix4(tmpM); return r; }
+const raiosVR = [new THREE.Raycaster(), new THREE.Raycaster()];
+function alvoTeleporte(c) {
+  mirar(c); const h = ray.intersectObjects(alvosCol, false)[0];
+  if (!h || !h.face) return null;
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+  return n.y > 0.7 && h.distance < 20 ? h.point : null;
+}
+let snapOk = true; const botoesAntes = {};
+function vrMove(dt) {
+  const s = renderer.xr.getSession(); if (!s) return;
+  for (const src of s.inputSources) {
+    const gp = src.gamepad; if (!gp) continue;
+    // botao Y (esquerdo) ou B (direito) = menu do treinamento
+    const yb = !!gp.buttons[5]?.pressed, k = 'yb_' + src.handedness;
+    if (yb && !botoesAntes[k]) window.__trein?.menu();
+    botoesAntes[k] = yb;
+    // botao A (direito) = saca ou guarda a arma
+    const ax = !!gp.buttons[4]?.pressed, k2 = 'ax_' + src.handedness;
+    if (ax && !botoesAntes[k2]) window.__trein?.botao?.(src.handedness);
+    botoesAntes[k2] = ax;
+    // apertar o analogico direito = recarregar a arma
+    const an = src.handedness === 'right' && !!gp.buttons[3]?.pressed;
+    if (an && !botoesAntes.analogico) window.__trein?.recarregar?.();
+    if (src.handedness === 'right') botoesAntes.analogico = an;
+    const x = gp.axes[2] ?? gp.axes[0] ?? 0, y = gp.axes[3] ?? gp.axes[1] ?? 0;
+    if (src.handedness === 'left' && Math.hypot(x, y) > .15) {
+      viewer().getWorldDirection(V2); V2.y = 0; V2.normalize();
+      mover((V2.x * -y - V2.z * x) * 2.5 * dt, (V2.z * -y + V2.x * x) * 2.5 * dt);
+    } else if (src.handedness === 'right') {
+      if (Math.abs(x) > .6 && snapOk) { snapOk = false; const a = x > 0 ? -Math.PI / 6 : Math.PI / 6; viewer().getWorldPosition(V1);
+        rig.position.sub(V1).applyAxisAngle(UP, a).add(V1); rig.rotation.y += a; yaw += a; }
+      if (Math.abs(x) < .3) snapOk = true;
+    }
+  }
+  // raio de cada controle nos menus 3D: realca o botao, mostra o ponto e encurta a linha ate o painel
+  const hs = window.__trein?.apontar ? window.__trein.apontar(controles.map((c, i) => mirarEm(raiosVR[i], c))) : [];
+  controles.forEach((c, i) => { if (c.userData.linha) c.userData.linha.scale.z = hs[i] ? hs[i].distance : 6; });
+  const menuAberto = window.__trein?.painelAberto?.();
+  const p = !menuAberto && controles[1] && alvoTeleporte(controles[1]);
+  reticulo.visible = !!p; if (p) reticulo.position.copy(p).y += .02;
+}
+renderer.xr.addEventListener('sessionstart', () => setTimeout(() => window.__trein?.entrouVR?.(), 800));
+renderer.xr.addEventListener('sessionend', () => { camera.position.set(0, 1.6, 0); reticulo.visible = false; });
+
+/* ---------- interface ---------- */
+function toggleGiro() { giroOn = !giroOn; $('bGiro').classList.toggle('on', giroOn); }
+function toggleMarc() { hotspots.visible = !hotspots.visible; $('bMarc').classList.toggle('on', hotspots.visible); }
+$('bLant').onclick = () => setLanterna(!lantOn, camera);
+$('bGiro').onclick = toggleGiro; $('bMarc').onclick = toggleMarc;
+$('bMin').onclick = () => { const m = $('hud').classList.toggle('min'); $('bMin').textContent = m ? 'Painel' : 'Recolher'; };
+$('exp').value = renderer.toneMappingExposure;
+$('exp').oninput = e => renderer.toneMappingExposure = +e.target.value;
+$('lmg').oninput = e => lmMats.forEach(m => m.lightMapIntensity = m.userData.lmBase * +e.target.value);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+/* ---------- loop ---------- */
+const VERM = new THREE.Color(0xff1010), AZUL = new THREE.Color(0x1040ff), clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if (renderer.xr.isPresenting) vrMove(dt);
+  else { desktopMove(dt); rig.rotation.y = yaw; camera.rotation.set(pitch, 0, 0); }
+  // giroflex: ciclo de 24 quadros, flashes duplos
+  const o = Math.floor(t * 24) % 24;
+  const r = giroOn && [0, 1, 2, 6, 7, 8, 10, 11, 12].includes(o), b = giroOn && [10, 11, 12, 14, 15, 16, 20, 21, 22].includes(o);
+  giro.vermelho.intensity = r ? 25 : 0; giro.azul.intensity = b ? 25 : 0;
+  for (const l of lentes) {
+    const k = +l.name.match(/\d/)[0], on = k <= 3 ? r : b;
+    for (const m of [].concat(l.material)) { m.emissive.copy(k <= 3 ? VERM : AZUL); m.emissiveIntensity = on ? 8 : .05; }
+  }
+  viewer().getWorldPosition(V1);
+  ceu.position.copy(V1); if (ceu.material === ceuProcedural) ceu.material.uniforms.uTempo.value = t;
+  hotspots.children.forEach((g, i) => { g.lookAt(V1); g.userData.ring.scale.setScalar(1 + .18 * Math.sin(t * 3 + i)); });
+  window.__trein?.quadro();
+  window.__som?.quadro(dt);
+  renderer.render(scene, camera);
+});
+
+/* ---------- sons (ambiente, posicionais, eventos) ---------- */
+import('./' + H('audio.js')).then(m => m.iniciarAudio({ scene, camera, renderer })).catch(e => console.warn('Áudio não carregou:', e));
+let somMudo = false;
+addEventListener('keydown', e => { if (e.code === 'KeyM' && window.__som) { somMudo = !somMudo; window.__som.mudo(somMudo); } });
+
+/* ---------- motor do treinamento (10 estacoes) ---------- */
+import('./' + H('treinamento.js')).then(m => m.iniciar({
+  scene, camera, rig, renderer, hotspots, setLanterna, lanterna, cena: gltf.scene, CFG, iluminar, irPara, irPonto, controles, grips,
+  lanternaLigada: () => lantOn, colisao: () => alvosCol, toque: TOQUE, toggleGiro, giroLigado: () => giroOn,
+  setYaw: y => { yaw = y; pitch = 0; }, getYaw: () => yaw, fecharMarcador: () => { panel.visible = false; }
+})).catch(e => console.error('Treinamento não carregou:', e));
+/* ---------- monitoramento pelo instrutor (portal XPTO VR) ----------
+   So carrega com ?monitor=1 (aluno transmite) ou ?espectador=1 (tela do instrutor). Sem isso, nada muda. */
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('monitor') || q.has('espectador'))
+    import('./' + H('monitor.js')).then(m => m.iniciar({ scene, camera, rig, renderer, modo: q.has('espectador') ? 'espectador' : 'aluno',
+      fase: 'fase00', cenarios: ["treinamento/cenario_fase00.json"], modos: [["treino", "Treino guiado (10 estações)"]] }))
+      .catch(e => console.warn('Monitoramento não carregou:', e));
+}
+</script>
+</body>
+</html>
