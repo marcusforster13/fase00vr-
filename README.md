@@ -4,6 +4,8 @@ Sétimo treinamento do portal XPTO VR e o primeiro a fazer: um pátio de instru�
 Em 10 estações o aluno aprende os controles e as interações usados nas fases 01 a 06. Cada estação explica, pede a ação
 e só avança quando o aluno consegue. Nada desconta pontos.
 
+No ar: https://fase00vr.vercel.app
+
 1. Olhar ao redor · 2. Andar e girar · 3. Marcadores · 4. Conversar com o instrutor · 5. Menu, rádio e checklist ·
 6. Porta e objeto · 7. Lanterna · 8. Arma no estande (sacar, mirar, atirar só em ameaça, recarregar, guardar) ·
 9. Ordem verbal antes de qualquer força · 10. Conclusão ("Pronto para as fases", com o tempo e o link da Fase 01)
