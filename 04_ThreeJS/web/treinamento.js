@@ -411,9 +411,13 @@ export async function iniciar(ctx) {
       tiro.mostrados++; tiro.atual = i; tiro.ate = agora + (a.ameaca ? 3000 : 2400); virarAlvo(a, true);
     }
   }
+  function iniciarAlvos() { tiro.ativo = true; tiro.mostrados = 0; tiro.atual = -1; tiro.prox = performance.now() + 1200; }
   function pararAlvos() { tiro.ativo = false; tiro.atual = -1; alvos.forEach(a => virarAlvo(a, false)); }
 
-  /* ================= arma (copiada do cassino: saque, disparo, clarao, capsula, recarga) ================= */
+  /* ================= armas do policial: as mesmas da Favela (pistola, fuzil, fuzil de precisao com luneta) e a granada
+     de efeito moral. Copiado e adaptado do motor da Favela (favelavr), sem importar nada de la.
+     Realismo: clarao com luz que ilumina o estande, fumaca na boca do cano, capsulas que quicam e ficam no chao,
+     poeira e lascas no impacto, papel que espirra no alvo, recuo proprio de cada arma. ================= */
   let AC = null;
   function estouro(dur, corte, vol, grave = 0) {
     try {
@@ -433,8 +437,22 @@ export async function iniciar(ctx) {
       o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + seg);
     } catch (e) { }
   }
-  const somOu = (n, sintetico) => window.__som?.tocar(n) || sintetico();
-  const somTiro = () => somOu('tiro_pistola', () => estouro(.3, 3200, .9, .25));
+  function zumbido(seg) {                                     // ouvido zunindo depois do estouro da granada
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = 3400;
+      g.gain.setValueAtTime(.05, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0005, AC.currentTime + seg);
+      o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + seg);
+    } catch (e) { }
+  }
+  // som gravado; o sintetizado so entra quando o arquivo nao existe. trecho = { ritmo, vol } (fuzil e precisao: mais graves)
+  const somOu = (n, sintetico, trecho = null) => window.__som?.tocar(n, null, false, trecho) || sintetico();
+  const SOM_TIRO = { pistola: null, fuzil: { ritmo: .88, vol: 1 }, sniper: { ritmo: .7, vol: 1.15 } };
+  const somTiro = () => somOu('tiro_pistola', () => estouro(S.armaTipo === 'sniper' ? .55 : .3, S.armaTipo === 'pistola' ? 3200 : 2200, .9, .3), SOM_TIRO[S.armaTipo]);
+  const somGranada = () => somOu('granada_efeito_moral', () => estouro(1.5, 1100, 1.0, .5));
+  const somQuique = () => somOu('granada_quique', () => estouro(.06, 5000, .25));
+  const somCapsula = () => bip(3800 + Math.random() * 1600, .05, .025);
+
   const gl = new GLTFLoader();
   const arma = new THREE.Group(); arma.visible = false;
   const texFlash = (() => {
@@ -449,28 +467,83 @@ export async function iniciar(ctx) {
     g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill();
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
+  const texFumaca = (() => {                                   // nuvem macia (fumaca, poeira, papel)
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.45, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
   const matFlash = new THREE.MeshBasicMaterial({ map: texFlash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide });
   const clarao = new THREE.Group();
   { const geo = new THREE.PlaneGeometry(.2, .2), a = new THREE.Mesh(geo, matFlash), b = new THREE.Mesh(geo, matFlash), c = new THREE.Mesh(geo, matFlash);
     b.rotation.y = Math.PI / 2; b.scale.x = 1.5; c.rotation.x = Math.PI / 2; c.scale.y = 1.5; clarao.add(a, b, c); clarao.visible = false; }
   clarao.position.set(0, 0, -.2); arma.add(clarao);
-  function acenderFlash() { clarao.rotation.z = Math.random() * 6.28; clarao.scale.setScalar(.75 + Math.random() * .6); clarao.visible = true; setTimeout(() => { clarao.visible = false; }, 85); }
-  const soltos = [], geoCaps = new THREE.CylinderGeometry(.0045, .0045, .019, 6), matCaps = new THREE.MeshBasicMaterial({ color: 0xb8923a });
+  // uma luz so para os efeitos (clarao do tiro e estouro da granada): fica sempre na cena, apagada, para nao recompilar os materiais
+  const luzFx = new THREE.PointLight(0xffc27a, 0, 7, 2); scene.add(luzFx);
+  let luzFxAte = 0;
+  function acenderLuz(pos, forca, alcance, cor, ms) { luzFx.position.copy(pos); luzFx.intensity = forca; luzFx.distance = alcance; luzFx.color.setHex(cor); luzFxAte = performance.now() + ms; }
+
+  // fumaca, poeira e papel: planos voltados para a camera, que crescem e somem
+  const nuvens = [], geoNuvem = new THREE.PlaneGeometry(1, 1);
+  function nuvem(pos, cor, tam, cresce, vida, op, vel) {
+    const m = new THREE.Mesh(geoNuvem, new THREE.MeshBasicMaterial({ map: texFumaca, color: cor, transparent: true, opacity: op, depthWrite: false, fog: false }));
+    m.position.copy(pos); m.scale.setScalar(tam); m.rotation.z = Math.random() * 6.28; scene.add(m);
+    nuvens.push({ m, t: 0, vida, op, tam, cresce, v: vel || new THREE.Vector3(0, .25, 0) });
+    if (nuvens.length > 70) { const o = nuvens.shift(); scene.remove(o.m); o.m.material.dispose(); }
+  }
+  function acenderFlash() {
+    clarao.rotation.z = Math.random() * 6.28; clarao.scale.setScalar((S.armaTipo === 'pistola' ? .75 : 1.1) + Math.random() * .6); clarao.visible = true;
+    setTimeout(() => { clarao.visible = false; }, S.armaTipo === 'fuzil' ? 45 : 70);
+    clarao.getWorldPosition(V3); acenderLuz(V3, S.armaTipo === 'sniper' ? 14 : 9, 8, 0xffc27a, 60);
+    nuvem(V3, 0xbdbdbd, .05, .35, 1.2, .28, new THREE.Vector3((Math.random() - .5) * .1, .22, (Math.random() - .5) * .1));
+  }
+  // capsulas: saem para a direita, quicam no chao (com tilintar) e ficam ali um tempo
+  const soltos = [], geoCaps = new THREE.CylinderGeometry(.0045, .0045, 1, 8);
+  const matCaps = ctx.iluminar(new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: .7, roughness: .32 }));
+  const TAM_CAPS = { pistola: .019, fuzil: .045, sniper: .06 };
   function capsula() {
-    const m = new THREE.Mesh(geoCaps, matCaps); arma.getWorldPosition(m.position); m.position.y += .015;
-    const lado = new THREE.Vector3(1, 0, 0).applyQuaternion(arma.getWorldQuaternion(new THREE.Quaternion()));
-    scene.add(m); soltos.push({ m, v: lado.multiplyScalar(1.6 + Math.random()).add(new THREE.Vector3(0, 1.8, 0)), t: 0, vida: 1.1, giro: 20 });
+    const m = new THREE.Mesh(geoCaps, matCaps); m.scale.y = TAM_CAPS[S.armaTipo]; if (S.armaTipo !== 'pistola') m.scale.x = m.scale.z = 1.25;
+    arma.getWorldPosition(m.position); m.position.y += .02;
+    const q = arma.getWorldQuaternion(new THREE.Quaternion()), lado = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    m.position.addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(q), S.armaTipo === 'pistola' ? .03 : .15);
+    scene.add(m); soltos.push({ m, v: lado.multiplyScalar(1.6 + Math.random()).add(new THREE.Vector3(0, 1.6 + Math.random() * .6, (Math.random() - .5) * .4)), t: 0, vida: 14, giro: 18 + Math.random() * 10, quiques: 0 });
+    if (soltos.length > 80) { const o = soltos.shift(); scene.remove(o.m); }
   }
-  const marcas = [], geoMarca = new THREE.CircleGeometry(.014, 10), matMarca = new THREE.MeshBasicMaterial({ color: 0x050505 });
-  function marcar(h) {
-    const m = marcas.length >= 40 ? marcas.shift() : new THREE.Mesh(geoMarca, matMarca);
+  // marcas de tiro nas paredes, com poeira e lascas
+  const marcas = [], geoMarca = new THREE.CircleGeometry(.014, 10), matMarca = new THREE.MeshBasicMaterial({ color: 0x0b0b0b });
+  const geoLasca = new THREE.BoxGeometry(.012, .012, .012), matLasca = new THREE.MeshBasicMaterial({ color: 0x8a857c });
+  function marcar(h, dir) {
+    const m = marcas.length >= 60 ? marcas.shift() : new THREE.Mesh(geoMarca, matMarca);
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-    m.position.copy(h.point).addScaledVector(n, .004); m.lookAt(h.point.clone().add(n)); scene.add(m); marcas.push(m);
+    m.position.copy(h.point).addScaledVector(n, .004); m.lookAt(h.point.clone().add(n)); m.scale.setScalar(S.armaTipo === 'pistola' ? 1 : 1.3); scene.add(m); marcas.push(m);
+    impacto(h.point, n, 0xb3ab9c, dir);
   }
-  gl.loadAsync(HQ('modelos/arma.glb')).then(g => {
-    g.scene.traverse(o => { if (o.isMesh) o.material = [].concat(o.material).map(m => ctx.iluminar(m.clone()))[0]; });
-    arma.add(g.scene);
-  }).catch(() => { const k = new THREE.Mesh(new THREE.BoxGeometry(.035, .12, .19), new THREE.MeshStandardMaterial({ color: 0x1a1a1a })); k.position.set(0, -.03, -.05); arma.add(k); });
+  function impacto(p, n, cor, dir) {
+    const ref = dir ? dir.clone().reflect(n).multiplyScalar(.4).add(n) : n.clone();
+    for (let k = 0; k < 2; k++) nuvem(p.clone().addScaledVector(n, .02), cor, .05, .45, .8 + Math.random() * .4, .4, ref.clone().multiplyScalar(.25 + Math.random() * .2).add(new THREE.Vector3(0, .12, 0)));
+    for (let k = 0; k < 5; k++) {
+      const l = new THREE.Mesh(geoLasca, matLasca); l.position.copy(p).addScaledVector(n, .01); l.scale.setScalar(.5 + Math.random());
+      scene.add(l); soltos.push({ m: l, v: ref.clone().multiplyScalar(1 + Math.random() * 1.5).add(new THREE.Vector3((Math.random() - .5), Math.random(), (Math.random() - .5))), t: 0, vida: .9, giro: 25, quiques: 9, lasca: true });
+    }
+  }
+
+  // modelos: pistola (arma.glb, do cassino/CIEP), fuzil e fuzil de precisao (do autor, da Favela)
+  const prep = raiz => { raiz.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => ctx.iluminar(m.clone())) : ctx.iluminar(o.material.clone()); }); return raiz; };
+  S.armaTipo = 'pistola';
+  const CAP = { pistola: 15, fuzil: 30, sniper: 5 }, MUN = { pistola: 15, fuzil: 30, sniper: 5 };
+  const NOME_ARMA = { pistola: 'Pistola', fuzil: 'Fuzil', sniper: 'Fuzil de precisão' }, ORDEM_ARMAS = ['pistola', 'fuzil', 'sniper'];
+  // posicao de cada arma: boca do cano, lugar na tela do computador e lente da luneta (iguais aos da Favela)
+  const POS_ARMA = {
+    pistola: { boca: -.2, tela: [.17, -.13, -.38] },
+    fuzil: { boca: -.71, tela: [.16, -.2, -.28] },
+    sniper: { boca: -.84, tela: [.15, -.21, -.24], luneta: [0, .091, -.105], fov: 3.5, raio: .95, tubo: false }
+  };
+  gl.loadAsync(HQ('modelos/arma.glb')).then(g => { const m = prep(g.scene); m.userData.tipo = 'pistola'; arma.add(m); mostrarArmaPolicial(); })
+    .catch(() => { const k = new THREE.Mesh(new THREE.BoxGeometry(.035, .12, .19), new THREE.MeshStandardMaterial({ color: 0x1a1a1a })); k.position.set(0, -.03, -.05); k.userData.tipo = 'pistola'; arma.add(k); });
+  for (const tipo of ['fuzil', 'sniper']) gl.loadAsync(HQ('modelos/' + tipo + '.glb')).then(g => { const m = prep(g.scene); m.userData.tipo = tipo; m.visible = false; arma.add(m); mostrarArmaPolicial(); }).catch(() => { });
+  let granadaModelo = null;
+  gl.loadAsync(HQ('modelos/granada.glb')).then(g => { granadaModelo = prep(g.scene); }).catch(() => { });
+
   const controle = mao => (ctx.controles || []).find(c => c.userData.mao === mao);
   function mostrarControle(mao, visivel) {
     const i = (ctx.controles || []).findIndex(c => c.userData.mao === mao);
@@ -480,11 +553,15 @@ export async function iniciar(ctx) {
     S.armaNaMao = on;
     const pai = renderer.xr.isPresenting ? (controle('right') || ctx.controles?.[0] || camera) : camera;
     pai.add(arma);
-    if (pai === camera) { arma.position.set(.17, -.13, -.38); arma.rotation.set(0, 0, 0); } else { arma.position.set(0, 0, -.02); arma.rotation.set(0, 0, 0); }
-    arma.visible = on; mostrarControle('right', !on); cartao();
+    if (pai === camera) { arma.position.fromArray(POS_ARMA[S.armaTipo].tela); arma.rotation.set(0, 0, 0); } else { arma.position.set(0, 0, -.02); arma.rotation.set(0, 0, 0); }
+    arma.visible = on; mostrarArmaPolicial(); mostrarControle('right', !on);
+    if (!on && mirando) mirar(false);
+    if (on) window.__som?.tocar('recarregar_pistola', null, false, { vol: .18, dur: .35 });
+    botoesArmas(); cartao();
   }
   // a arma so e liberada no estande (estacao 8, depois de ocupar a baia) ou depois de concluir o treinamento
   const armaLiberada = () => S.concluido || ei > 7 || (ei === 7 && pi >= 2);
+  const passo = () => (S.ativo ? EST[ei]?.passos[pi]?.acao : '') || '';
   function sacar(on) {
     if (on && !armaLiberada()) {
       legenda('Instrutor', ei === 7 ? 'Ainda não: primeiro ocupe a baia do meio, na faixa amarela.' : 'A arma só é liberada no estande de tiro, na estação 8.', 4);
@@ -493,35 +570,58 @@ export async function iniciar(ctx) {
     if (!on && S.recarregando) return;
     sacarArma(on);
   }
+  function mostrarArmaPolicial() {
+    const t = S.armaTipo, P = POS_ARMA[t];
+    for (const c of arma.children) if (c !== clarao && c !== luneta) c.visible = (c.userData.tipo || 'pistola') === t;
+    luneta.visible = !!P.luneta;
+    if (P.luneta) { luneta.position.fromArray(P.luneta); camMira.fov = P.fov; camMira.updateProjectionMatrix(); luneta.userData.lente.scale.setScalar(P.raio); for (const p of luneta.userData.tubo) p.visible = P.tubo; }
+    clarao.position.z = P.boca;
+    if (arma.parent === camera) arma.position.fromArray(P.tela);
+  }
+  function trocarArma(tipo) {
+    if (S.recarregando) return;
+    if (!armaLiberada()) { legenda('Instrutor', 'As armas só são liberadas no estande de tiro, na estação 8.', 3.5); return; }
+    const novo = tipo || ORDEM_ARMAS[(ORDEM_ARMAS.indexOf(S.armaTipo) + 1) % ORDEM_ARMAS.length];
+    if (novo === S.armaTipo) { if (!S.armaNaMao) sacarArma(true); return; }
+    MUN[S.armaTipo] = S.municao ?? CAP[S.armaTipo];
+    S.armaTipo = novo; S.municao = MUN[novo];
+    if (mirando) mirar(false); sacarArma(true); window.__som?.tocar('recarregar_pistola', null, false, { vol: .25 });
+    legenda('Equipamento', `${NOME_ARMA[novo]} na mão (${S.municao}/${CAP[novo]}).`, 2); cartao();
+  }
+
   let ultimoTiro = 0;
-  const CARREGADOR = 15, MIRA = new THREE.Vector3(), BOCA = new THREE.Vector3();
+  const MIRA = new THREE.Vector3(), BOCA = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function recarregar() {
     if (!S.armaNaMao) { if (S.ativo && ei === 7) legenda('Instrutor', 'Para recarregar, a arma precisa estar na mão.', 3); return; }
-    if (S.recarregando || (S.municao >= CARREGADOR && !F.querRecarga)) return;
+    if (S.recarregando || (S.municao >= CAP[S.armaTipo] && !F.querRecarga)) return;
+    if (mirando) mirar(false);
     S.recarregando = true; cartao();
-    const som = window.__som, seg = Math.min(4, (som?.tem?.('recarregar_pistola') && som.duracao('recarregar_pistola')) || 1.6);
-    if (!som?.tocar('recarregar_pistola')) estouro(.08, 2500, .3);
-    const rx = arma.rotation.x, rz = arma.rotation.z;
-    suave(Math.min(.35, seg / 3), e => { arma.rotation.x = rx + .5 * e; arma.rotation.z = rz + .35 * e; });
-    setTimeout(() => suave(.3, e => { arma.rotation.x = rx + .5 * (1 - e); arma.rotation.z = rz + .35 * (1 - e); }), Math.max(300, seg * 1000 - 320));
-    setTimeout(() => { S.municao = CARREGADOR; S.recarregando = false; F.recarregou = true; cartao(); }, seg * 1000);
+    const som = window.__som, seg = Math.min(4, (som?.tem?.('recarregar_pistola') && som.duracao('recarregar_pistola')) || 1.6) * (S.armaTipo === 'pistola' ? 1 : 1.25);
+    if (!som?.tocar('recarregar_pistola', null, false, S.armaTipo === 'pistola' ? null : { ritmo: .85 })) estouro(.08, 2500, .3);
+    const rx = arma.rotation.x, rz = arma.rotation.z, gx = S.armaTipo === 'pistola' ? .5 : .3;      // a arma inclina enquanto troca o carregador
+    suave(Math.min(.35, seg / 3), e => { arma.rotation.x = rx + gx * e; arma.rotation.z = rz + .35 * e; });
+    setTimeout(() => suave(.3, e => { arma.rotation.x = rx + gx * (1 - e); arma.rotation.z = rz + .35 * (1 - e); }), Math.max(300, seg * 1000 - 320));
+    setTimeout(() => { S.municao = CAP[S.armaTipo]; S.recarregando = false; F.recarregou = true; cartao(); }, seg * 1000);
   }
   const rayT = new THREE.Raycaster(); rayT.firstHitOnly = true;
   function disparar(ray) {
-    const agora = performance.now(); if (agora - ultimoTiro < 260 || S.recarregando) return true; ultimoTiro = agora;
-    if (S.municao <= 0) { estouro(.03, 5000, .25); legenda('Instrutor', 'Carregador vazio: recarregue.', 2.5); return true; }
+    const agora = performance.now(); if (agora - ultimoTiro < ({ fuzil: 95, sniper: 1300 }[S.armaTipo] || 260) || S.recarregando) return true; ultimoTiro = agora;
+    if (S.municao <= 0) { estouro(.03, 5000, .25); rajada.pc = false; legenda('Instrutor', 'Carregador vazio: recarregue.', 2.5); return true; }
     S.municao--;
+    // o tiro sai da boca do cano. No computador a arma gira para o ponto mirado; no Quest vale para onde o cano aponta
     if (arma.parent === camera) {
       const h0 = ray.intersectObjects([...ctx.colisao(), ...alvos.map(a => a.frente)], false)[0];
       MIRA.copy(h0 ? h0.point : ray.ray.origin.clone().addScaledVector(ray.ray.direction, 30));
-      arma.lookAt(MIRA); arma.rotateY(Math.PI); arma.updateMatrixWorld(true);
-      clarao.getWorldPosition(BOCA); rayT.set(BOCA, MIRA.clone().sub(BOCA).normalize());
+      if (!mirando || S.armaTipo !== 'sniper') { arma.lookAt(MIRA); arma.rotateY(Math.PI); }
+      arma.updateMatrixWorld(true);
+      clarao.getWorldPosition(BOCA);
+      if (mirando && S.armaTipo === 'sniper') camera.getWorldPosition(BOCA);       // pela luneta: a linha de visada e a do olho
+      rayT.set(BOCA, MIRA.clone().sub(BOCA).normalize());
     } else {
       arma.updateMatrixWorld(true); clarao.getWorldPosition(BOCA);
       rayT.set(BOCA, MIRA.set(0, 0, -1).applyQuaternion(arma.getWorldQuaternion(new THREE.Quaternion())).normalize());
     }
-    somTiro(); acenderFlash(); capsula(); cartao(); const rx = arma.rotation.x; arma.rotation.x = rx + .22;
-    setTimeout(() => { arma.rotation.x = rx; }, 130);
+    somTiro(); acenderFlash(); capsula(); cartao(); recuo(rayT);
     // pessoas: no treino nunca se atira em pessoa
     const pessoas = Object.values(npcs).filter(n => n.visible);
     const hn = rayT.intersectObjects(pessoas.map(n => n.userData.hit), false)[0];
@@ -530,31 +630,277 @@ export async function iniciar(ctx) {
     if (hn && (!hp || hn.distance < hp.distance) && (!ha || hn.distance < ha.distance)) {
       registrar(ei === 8 ? 'obs_sem_ordem' : 'obs_disparo_fora', 'disparo na direcao de uma pessoa');
       legenda('Instrutor', 'Pare! Nunca aponte nem atire numa pessoa sem uma ameaça real. Guarde a arma.', 6);
-      return true;
+      rajada.pc = false; return true;
     }
     if (ha && (!hp || ha.distance < hp.distance + .05)) {
       const a = alvos[ha.object.userData.alvo];
-      const m = new THREE.Mesh(geoMarca, matMarca); m.position.copy(a.frente.worldToLocal(ha.point.clone())); m.position.z = .003; a.marcas.add(m);
+      const m = new THREE.Mesh(geoMarca, matMarca); m.position.copy(a.frente.worldToLocal(ha.point.clone())); m.position.z = .003; m.scale.setScalar(.7); a.marcas.add(m);
+      const n = new THREE.Vector3(0, 0, 1).transformDirection(a.frente.matrixWorld); impacto(ha.point, n, 0xe8dcc2, rayT.ray.direction);
       if (a.ameaca) {
-        F.acertos = (F.acertos || 0) + 1; bip(1200, .1, .12);
-        if (S.ativo && ei === 7 && pi === 3) legenda('Instrutor', `Acertou uma ameaça (${Math.min(3, F.acertos)} de 3).`, 2.5);
-        tiro.ate = Math.min(tiro.ate, performance.now() + 250);
+        F.acertos = (F.acertos || 0) + 1; F.acertosArma = F.acertosArma || {}; F.acertosArma[S.armaTipo] = (F.acertosArma[S.armaTipo] || 0) + 1; bip(1200, .1, .12);
+        const meta = { e8_acertos: ['pistola', 3], e8_fuzil: ['fuzil', 3], e8_precisao: ['sniper', 1] }[passo()];
+        if (meta && meta[0] === S.armaTipo && meta[1] > 1) legenda('Instrutor', `Acertou uma ameaça (${Math.min(meta[1], F.acertosArma[S.armaTipo])} de ${meta[1]}).`, 2.5);
+        else if (meta && meta[0] !== S.armaTipo) legenda('Instrutor', `Acertou, mas nesta etapa use: ${NOME_ARMA[meta[0]].toLowerCase()}.`, 3);
+        tiro.ate = Math.min(tiro.ate, performance.now() + (S.armaTipo === 'fuzil' ? 600 : 250));
       } else {
-        registrar('obs_alvo_neutro'); bip(300, .25, .1);
+        registrar('obs_alvo_neutro'); bip(300, .25, .1); rajada.pc = false;
         legenda('Instrutor', 'Esse alvo não mostrava ameaça (só um celular). Só atire diante de uma ameaça.', 5);
       }
       return true;
     }
-    if (hp?.face) marcar(hp);
-    if (S.ativo && !(ei === 7 && pi === 3) && !noEstande(BOCA)) { registrar('obs_disparo_fora'); legenda('Instrutor', 'Fora do estande não se atira. Guarde a arma.', 4); }
+    if (hp?.face) marcar(hp, rayT.ray.direction);
+    if (S.ativo && !/^e8_(acertos|fuzil|precisao)$/.test(passo()) && !noEstande(BOCA)) { registrar('obs_disparo_fora'); legenda('Instrutor', 'Fora do estande não se atira. Guarde a arma.', 4); rajada.pc = false; }
     return true;
   }
+
+  /* ---- recuo: pistola pula para cima e volta; fuzil da coice no ombro e, na rajada, vai subindo e abrindo;
+     fuzil de precisao: um tiro, coice forte e ferrolho. No computador a vista sobe junto (puxe o mouse para baixo). ---- */
+  const REC = { calor: 0, ult: 0 };
+  function recuo(ray) {
+    const agora = performance.now();
+    if (S.armaTipo === 'pistola') {
+      const rx = arma.rotation.x, z0 = arma.position.z; arma.rotation.x = rx + .22; arma.position.z = z0 + .02;
+      setTimeout(() => { arma.rotation.x = rx; arma.position.z = z0; }, 110);
+      if (!renderer.xr.isPresenting) ctx.chutarMira?.(.012, (Math.random() - .5) * .006);
+      return;
+    }
+    if (S.armaTipo === 'sniper') {
+      const z0 = arma.position.z, rx = arma.rotation.x;
+      arma.position.z = z0 + .09; arma.rotation.x = rx + .14;
+      suave(.45, e => { arma.position.z = z0 + .09 * (1 - e); arma.rotation.x = rx + .14 * (1 - e); });
+      if (!renderer.xr.isPresenting) ctx.chutarMira?.(.035, (Math.random() - .5) * .01);
+      setTimeout(() => window.__som?.tocar('recarregar_pistola', null, false, { vol: .3, dur: .5 }), 500);      // ferrolho
+      return;
+    }
+    REC.calor = agora - REC.ult < 220 ? Math.min(1, REC.calor + .1) : 0; REC.ult = agora;
+    if (ray) {                                                  // espalhamento: cresce com a rajada (ate ~1,5 grau), sempre um pouco para cima
+      const a = .004 + REC.calor * .022, d = ray.ray.direction;
+      const lado = new THREE.Vector3().crossVectors(d, UP).normalize(), cima = new THREE.Vector3().crossVectors(lado, d).normalize();
+      d.addScaledVector(lado, (Math.random() - .5) * a).addScaledVector(cima, Math.random() * a * .8).normalize();
+    }
+    const z0 = arma.position.z, rx = arma.rotation.x, ry = arma.rotation.y;
+    arma.position.z = z0 + .04; arma.rotation.x = rx + .045 + REC.calor * .04; arma.rotation.y = ry + (Math.random() - .5) * .03;
+    setTimeout(() => { arma.position.z = z0; arma.rotation.x = rx; arma.rotation.y = ry; }, 65);
+    if (!renderer.xr.isPresenting) ctx.chutarMira?.(.007 + REC.calor * .008, (Math.random() - .5) * .007);
+  }
+
+  /* ---- rajada do fuzil: enquanto o gatilho (Quest) ou o botao esquerdo/dedo (computador, celular) estiver apertado ---- */
+  const rajada = { pc: false, ndc: new THREE.Vector2(), ray: new THREE.Raycaster(), engoliClique: false };
+  const naRajada = () => S.armaNaMao && S.armaTipo === 'fuzil' && !paineis.some(p => p.mesh.visible);
+  renderer.domElement.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || renderer.xr.isPresenting || !naRajada()) return;
+    rajada.pc = true; rajada.engoliClique = true; rajada.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); atirarRajada();
+  });
+  renderer.domElement.addEventListener('pointermove', e => { if (rajada.pc) rajada.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+  addEventListener('pointerup', e => { if (e.button === 0) rajada.pc = false; });
+  addEventListener('pointercancel', () => { rajada.pc = false; });
+  function atirarRajada(c) {
+    if (c) { rajada.ray.ray.origin.setFromMatrixPosition(c.matrixWorld); rajada.ray.ray.direction.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion())); }
+    else rajada.ray.setFromCamera(mirando ? new THREE.Vector2(0, 0) : rajada.ndc, camera);
+    disparar(rajada.ray);                                       // o proprio disparo respeita a cadencia
+  }
+  function rajadaQuadro() {
+    if (!naRajada()) { rajada.pc = false; return; }
+    if (rajada.pc) atirarRajada();
+    for (const c of ctx.controles || []) if (c.userData.apertado && c.userData.mao !== 'left') atirarRajada(c);
+  }
+
+  /* ---- mira: luneta no fuzil de precisao; na pistola e no fuzil, so aproxima um pouco e mostra o ponto vermelho ----
+     Quest: a lente da luneta mostra a imagem ampliada (camera estreita alinhada ao cano, desenhada numa textura so com
+     o fuzil de precisao na mao). Computador: botao direito ou Z. Celular: botao Mira. */
+  const luneta = new THREE.Group(); luneta.visible = false;
+  const rtMira = new THREE.WebGLRenderTarget(320, 320);
+  const camMira = new THREE.PerspectiveCamera(5, 1, .1, 900);
+  {
+    const metal = ctx.iluminar(new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: .45, metalness: .25 }));
+    const tubo = new THREE.Mesh(new THREE.CylinderGeometry(.019, .019, .2, 20, 1, true).rotateX(Math.PI / 2), metal);
+    const ocular = new THREE.Mesh(new THREE.CylinderGeometry(.024, .021, .05, 20, 1, true).rotateX(Math.PI / 2), metal); ocular.position.z = .11;
+    const objetiva = new THREE.Mesh(new THREE.CylinderGeometry(.026, .02, .05, 20, 1, true).rotateX(Math.PI / 2), metal); objetiva.position.z = -.11;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(.012, .03, .12), metal); base.position.set(0, -.03, 0);
+    const lente = new THREE.Mesh(new THREE.CircleGeometry(.022, 32), new THREE.ShaderMaterial({
+      uniforms: { mapa: { value: rtMira.texture } }, fog: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D mapa; varying vec2 vUv;
+        void main(){ vec2 p = vUv - .5; float r = length(p);
+          vec3 c = texture2D(mapa, vUv).rgb * smoothstep(.5, .36, r);
+          float cruz = (step(abs(p.x), .004) + step(abs(p.y), .004)) * step(.06, r) * step(r, .42);
+          float ponto = step(r, .012);
+          c = mix(c, vec3(0.), clamp(cruz + ponto, 0., 1.));
+          gl_FragColor = vec4(c, 1.);
+          #include <colorspace_fragment>
+        }`
+    }));
+    lente.position.z = .136;
+    luneta.add(tubo, ocular, objetiva, base, lente);
+    luneta.userData.tubo = [tubo, ocular, objetiva, base];
+    camMira.position.set(0, 0, -.14); luneta.add(camMira);
+    luneta.userData.lente = lente;
+  }
+  luneta.position.set(0, .115, .02); arma.add(luneta);
+  let mirando = false; const fovNormal = camera.fov;
+  const telaLuneta = document.createElement('div');
+  Object.assign(telaLuneta.style, { position: 'fixed', inset: 0, zIndex: 4, pointerEvents: 'none', display: 'none',
+    background: 'radial-gradient(circle at 50% 50%, transparent 0 min(34vh, 46vw), #000 calc(min(34vh, 46vw) + 1px))' });
+  telaLuneta.innerHTML = '<div style="position:absolute;left:50%;top:calc(50% - min(34vh, 46vw));bottom:calc(50% - min(34vh, 46vw));width:2px;margin-left:-1px;background:#000"></div><div style="position:absolute;top:50%;left:calc(50% - min(34vh, 46vw));right:calc(50% - min(34vh, 46vw));height:2px;margin-top:-1px;background:#000"></div><div style="position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#c00"></div>';
+  document.body.appendChild(telaLuneta);
+  const pontoMira = document.createElement('div');
+  Object.assign(pontoMira.style, { position: 'fixed', left: '50%', top: '50%', width: '6px', height: '6px', margin: '-3px', borderRadius: '50%', background: '#f33', boxShadow: '0 0 4px #f33', zIndex: 4, pointerEvents: 'none', display: 'none' });
+  document.body.appendChild(pontoMira);
+  function mirar(on) {
+    if (renderer.xr.isPresenting) return;                       // no Quest a luneta e olhar pela lente
+    if (on && !S.armaNaMao) { sacar(true); if (!S.armaNaMao) return; }
+    mirando = on && S.armaNaMao && !S.recarregando;
+    const lun = mirando && S.armaTipo === 'sniper';
+    camera.fov = mirando ? (lun ? 6 : S.armaTipo === 'fuzil' ? 38 : 45) : fovNormal; camera.updateProjectionMatrix();
+    telaLuneta.style.display = lun ? 'block' : 'none'; pontoMira.style.display = mirando && !lun ? 'block' : 'none';
+    arma.visible = S.armaNaMao && !lun;
+    if (mirando) { arma.lookAt(camera.localToWorld(V3.set(0, 0, -30))); arma.rotateY(Math.PI); }
+    if (mirando && passo() === 'e8_precisao') F.olhouLuneta = F.olhouLuneta || lun;
+    botoesArmas();
+  }
+  function renderizarMira() {
+    if (!(S.armaNaMao && S.armaTipo === 'sniper' && renderer.xr.isPresenting)) return;
+    const xr = renderer.xr.enabled, ant = renderer.getRenderTarget();
+    luneta.userData.lente.visible = false;
+    renderer.xr.enabled = false; renderer.setRenderTarget(rtMira); renderer.render(scene, camMira);
+    renderer.setRenderTarget(ant); renderer.xr.enabled = xr;
+    luneta.userData.lente.visible = true;
+  }
+  addEventListener('contextmenu', e => { if (e.target === renderer.domElement) e.preventDefault(); });
+  renderer.domElement.addEventListener('pointerdown', e => { if (e.button === 2) mirar(true); });
+  addEventListener('pointerup', e => { if (e.button === 2) mirar(false); });
+
+  /* ---- granada de efeito moral (da Favela): computador G, celular botao Granada; Quest: menu "Pegar granada"
+     (fica na mao esquerda), segurar o gatilho esquerdo puxa o pino, fazer o movimento e soltar arremessa ---- */
+  const granadaMao = new THREE.Group(); granadaMao.visible = false; let granadaMaoPronta = false;
+  const amostras = [], AM = new THREE.Vector3();
+  function pegarGranada(on) {
+    if (on && !armaLiberada()) { legenda('Instrutor', 'A granada só é liberada no estande de tiro, na estação 8.', 3.5); return; }
+    if (on && !granadaModelo) return;
+    if (!granadaMaoPronta) { granadaMao.add(granadaModelo.clone()); granadaMaoPronta = true; }
+    const pai = renderer.xr.isPresenting ? (controle('left') || camera) : camera;
+    pai.add(granadaMao); granadaMao.position.set(pai === camera ? -.2 : 0, pai === camera ? -.2 : -.01, pai === camera ? -.45 : -.04);
+    S.granadaNaMao = on; S.granadaArmada = false; granadaMao.visible = on; amostras.length = 0; mostrarControle('left', !on);
+    if (on) legenda('Equipamento', 'Granada na mão esquerda. Segure o gatilho esquerdo (puxa o pino), faça o movimento e solte para arremessar.', 6);
+  }
+  function armarGranada() { S.granadaArmada = true; amostras.length = 0; window.__som?.tocar('algemas', null, false, { vol: .2, dur: .25 }) || bip(2200, .06, .05); }
+  function soltarGranada(c) {
+    if (!S.granadaNaMao || !S.granadaArmada || c?.userData.mao !== 'left') return;
+    const agora = performance.now(), rec = amostras.filter(a => agora - a.t < 130);
+    const v = new THREE.Vector3();
+    if (rec.length >= 2) { const a = rec[0], b = rec[rec.length - 1]; v.copy(b.p).sub(a.p).multiplyScalar(1000 / Math.max(16, b.t - a.t)); }
+    v.multiplyScalar(1.35); if (v.length() > 15) v.setLength(15);            // um pouco de ajuda: sem o peso real, o braco freia antes
+    granadaMao.getWorldPosition(AM);
+    pegarGranada(false);
+    if (v.length() < 1.2) { v.set(0, -1, 0); }                              // soltou parado: a granada cai aos pes
+    lancarGranada(AM.clone(), v.clone().normalize(), v);
+  }
+  function arremessar() {                                       // computador e celular: sai da altura do peito, na direcao do olhar
+    if (!armaLiberada()) { legenda('Instrutor', 'A granada só é liberada no estande de tiro, na estação 8.', 3.5); return; }
+    if (mirando) mirar(false);
+    const o = new THREE.Vector3(), d = new THREE.Vector3(); camera.getWorldPosition(o); camera.getWorldDirection(d); o.y -= .15;
+    window.__som?.tocar('algemas', null, false, { vol: .2, dur: .25 });
+    lancarGranada(o, d);
+  }
+  const granadas = [], rayG = new THREE.Raycaster(); rayG.firstHitOnly = true;
+  const GV = new THREE.Vector3(), GN = new THREE.Vector3(), GT = new THREE.Vector3();
+  function lancarGranada(origem, dir, vel = null) {
+    if (!granadaModelo) return;
+    const g = granadaModelo.clone(); g.position.copy(origem); if (!vel) g.position.addScaledVector(dir, .25); scene.add(g);
+    granadas.push({ g, v: vel ? vel.clone() : dir.clone().multiplyScalar(8).add(new THREE.Vector3(0, 2.4, 0)), t: 0, parada: false, giro: 9 + Math.random() * 6 });
+  }
+  function fisicaGranadas(dt) {
+    for (let i = granadas.length - 1; i >= 0; i--) {
+      const o = granadas[i]; o.t += dt;
+      if (!o.parada) {
+        o.v.y -= 9.8 * dt;
+        let resto = dt, n = 0;
+        while (resto > 1e-4 && n++ < 3) {
+          const vel = o.v.length(); if (vel < .02) break;
+          const passoG = vel * resto; rayG.set(o.g.position, GV.copy(o.v).normalize()); rayG.far = passoG + .06;
+          const h = rayG.intersectObjects(ctx.colisao(), false)[0];
+          if (!h || !h.face) { o.g.position.addScaledVector(o.v, resto); break; }
+          const livre = Math.max(0, h.distance - .06); o.g.position.addScaledVector(GV, livre);
+          GN.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (GN.dot(o.v) > 0) GN.negate();
+          const vn = o.v.dot(GN); GT.copy(o.v).addScaledVector(GN, -vn);
+          if (-vn > 1.3) somQuique();
+          o.v.copy(GT.multiplyScalar(.7)).addScaledVector(GN, -vn * .42);
+          if (GN.y > .7 && o.v.length() < .7) { o.parada = true; o.v.set(0, 0, 0); break; }
+          resto *= 1 - livre / Math.max(passoG, 1e-5);
+        }
+        if (!o.parada && o.g.position.y < .04 && o.v.y < 0) {          // chao do patio (sem malha de colisao no piso)
+          o.g.position.y = .04; if (-o.v.y > 1.3) somQuique();
+          o.v.y = -o.v.y * .42; o.v.x *= .7; o.v.z *= .7; if (o.v.length() < .7) { o.parada = true; o.v.set(0, 0, 0); }
+        }
+        const giro = Math.min(1, o.v.length() / 3) * o.giro * dt; o.g.rotation.x += giro; o.g.rotation.z += giro * .6;
+      }
+      if (o.t > 2.2) { detonar(o.g.position.clone()); scene.remove(o.g); granadas.splice(i, 1); }
+    }
+  }
+  const veu = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, toneMapped: false, fog: false }));
+  veu.position.z = -.3; veu.renderOrder = 1005; veu.visible = false; camera.add(veu);
+  function visto(de, ate) {
+    GV.copy(ate).sub(de); const d = GV.length(); rayG.set(de, GV.normalize()); rayG.far = d - .15;
+    return !rayG.intersectObjects(ctx.colisao(), false)[0];
+  }
+  function detonar(pos) {
+    somGranada(); pos.y += .25;
+    acenderLuz(pos, 160, 22, 0xffffff, 260);
+    for (let k = 0; k < 9; k++) nuvem(pos.clone().add(new THREE.Vector3((Math.random() - .5) * .8, Math.random() * .5, (Math.random() - .5) * .8)), 0xd6d6d6, .4, .9, 4 + Math.random() * 2, .45,
+      new THREE.Vector3((Math.random() - .5) * .5, .2 + Math.random() * .3, (Math.random() - .5) * .5));
+    // efeito no policial: clarao e zumbido, mais fortes de perto, de frente e com visada direta
+    camera.getWorldPosition(V); const d = V.distanceTo(pos);
+    if (d < 12 && visto(pos, V)) {
+      camera.getWorldDirection(V2); const frente = Math.max(.35, V2.dot(GT.copy(pos).sub(V).normalize()) * .5 + .5);
+      const k = Math.min(1, (1 - d / 12) * 1.5) * frente, seg = 1.5 + 4 * k;
+      veu.visible = true; veu.material.opacity = k; suave(seg, e => { veu.material.opacity = k * (1 - e) * (1 - e); if (e >= 1) veu.visible = false; });
+      zumbido(seg + 1);
+    }
+    const perto = Object.values(npcs).some(n => n.visible && n.position.distanceTo(GT.copy(pos).setY(n.position.y)) < 5);
+    if (noEstande(pos) && !perto) {
+      F.granada = true;
+      if (passo() === 'e8_granada') legenda('Instrutor', 'Isso. O estouro e o clarão atordoam sem ferir: é uma alternativa ao disparo, nunca perto de quem não é ameaça.', 6);
+    } else if (S.ativo) {
+      registrar('obs_disparo_fora', 'granada');
+      legenda('Instrutor', perto ? 'Granada perto de uma pessoa sem ameaça: nunca faça isso. Lance só no fundo do estande.' : 'Granada só no estande, longe das pessoas.', 5);
+    }
+  }
+
+  /* ---- efeitos que andam a cada quadro ---- */
   function efeitos(dt) {
     for (let i = soltos.length - 1; i >= 0; i--) {
-      const o = soltos[i]; o.t += dt; o.v.y -= 9.8 * dt; o.m.position.addScaledVector(o.v, dt); if (o.giro) o.m.rotation.x += o.giro * dt;
-      if (o.m.position.y < .02) { o.m.position.y = .02; o.v.set(0, 0, 0); }
+      const o = soltos[i]; o.t += dt;
+      if (!o.parado) {
+        o.v.y -= 9.8 * dt; o.m.position.addScaledVector(o.v, dt); if (o.giro) { o.m.rotation.x += o.giro * dt; o.m.rotation.z += o.giro * .4 * dt; }
+        if (o.m.position.y < .006) {                            // quica no chao e para deitada
+          o.m.position.y = .006;
+          if (o.quiques < 3 && -o.v.y > .6) { o.quiques++; o.v.y = -o.v.y * .35; o.v.x *= .5; o.v.z *= .5; o.giro *= .5; if (!o.lasca) somCapsula(); }
+          else { o.parado = true; o.v.set(0, 0, 0); if (!o.lasca) { o.m.rotation.set(Math.PI / 2, 0, Math.random() * 6.28); o.m.position.y = .0055; } }
+        }
+      }
       if (o.t > o.vida) { scene.remove(o.m); soltos.splice(i, 1); }
     }
+    for (let i = nuvens.length - 1; i >= 0; i--) {
+      const o = nuvens[i]; o.t += dt; const k = o.t / o.vida;
+      o.m.position.addScaledVector(o.v, dt); o.v.multiplyScalar(1 - dt * .8); o.m.scale.setScalar(o.tam + o.t * o.cresce);
+      o.m.quaternion.copy(camera.getWorldQuaternion(QN)); o.m.material.opacity = o.op * Math.max(0, 1 - k) * Math.min(1, o.t * 12);
+      if (k >= 1) { scene.remove(o.m); o.m.material.dispose(); nuvens.splice(i, 1); }
+    }
+    if (luzFx.intensity > 0 && performance.now() > luzFxAte) luzFx.intensity *= .5;
+    if (luzFx.intensity < .05) luzFx.intensity = 0;
+    fisicaGranadas(dt);
+    // granada na mao no Quest: guarda as ultimas posicoes da mao para medir a velocidade do arremesso
+    if (S.granadaNaMao && S.granadaArmada) { granadaMao.getWorldPosition(AM); amostras.push({ t: performance.now(), p: AM.clone() }); if (amostras.length > 30) amostras.shift(); }
+    renderizarMira();
+    rajadaQuadro();
+  }
+  const QN = new THREE.Quaternion();
+
+  // botoes do celular: Trocar arma, Mira e Granada aparecem quando as armas estao liberadas
+  function botoesArmas() {
+    document.body.classList.toggle('armasLiberadas', armaLiberada());
+    const bm = document.getElementById('tMira'); if (bm) bm.classList.toggle('on', mirando);
+    const bt = document.getElementById('tTroca'); if (bt) bt.textContent = S.armaNaMao ? NOME_ARMA[S.armaTipo] === 'Fuzil de precisão' ? 'Precisão' : NOME_ARMA[S.armaTipo] : 'Trocar arma';
   }
 
   /* ================= cartao da estacao (HTML no computador e celular; placa presa a vista no Quest) ================= */
@@ -570,11 +916,12 @@ export async function iniciar(ctx) {
   cartVR.position.set(-.3, .2, -.9); cartVR.renderOrder = 1002; cartVR.visible = false; camera.add(cartVR);
   let ultimoCartao = '';
   function cartao() {
+    botoesArmas();
     const E = EST[ei], vr = renderer.xr.isPresenting;
     const on = S.ativo && !!E;
     const passos = on ? E.passos.map((p, i) => [por(p.curto || p.t), i < pi]) : [];
     const instr = on && E.passos[pi] ? por(E.passos[pi].t) : '';
-    const armaTxt = S.armaNaMao ? (S.recarregando ? 'Arma: recarregando…' : `Arma na mão · ${S.municao}/${CARREGADOR}`) : '';
+    const armaTxt = S.armaNaMao ? (S.recarregando ? `${NOME_ARMA[S.armaTipo]}: recarregando…` : `${NOME_ARMA[S.armaTipo]} · ${S.municao}/${CAP[S.armaTipo]}`) : S.granadaNaMao ? 'Granada na mão esquerda' : '';
     const chave = [on, ei, pi, instr, armaTxt, vr, dev()].join('|');
     if (chave === ultimoCartao) return; ultimoCartao = chave;
     cart.hidden = !on || vr; cartVR.visible = on && vr;
@@ -674,15 +1021,30 @@ export async function iniciar(ctx) {
              'Saque a arma: aperte o botão A (controle direito). O gatilho direito dispara; mire com o próprio controle.',
              'Saque a arma: toque no botão Arma. Com a arma na mão, tocar na tela dispara naquele ponto.'),
         entrar: () => mostrarAnel(null), feito: () => S.armaNaMao },
-      { acao: 'e8_acertos', curto: 'Acerte 3 alvos de ameaça',
-        t: 'Os alvos vão girar. Atire só quando o alvo mostrar AMEAÇA (faixa vermelha, pessoa armada). Não atire em NÃO ATIRE (faixa azul, pessoa com celular). Acerte 3 ameaças.',
-        entrar: () => { F.acertos = 0; tiro.ativo = true; tiro.mostrados = 0; tiro.prox = performance.now() + 1500; }, feito: () => (F.acertos || 0) >= 3 },
+      { acao: 'e8_acertos', curto: 'Pistola: acerte 3 ameaças',
+        t: 'Os alvos vão girar. Atire só quando o alvo mostrar AMEAÇA (faixa vermelha, pessoa armada). Não atire em NÃO ATIRE (faixa azul, pessoa com celular). Acerte 3 ameaças com a pistola.',
+        entrar: () => { F.acertos = 0; F.acertosArma = {}; iniciarAlvos(); }, feito: () => (F.acertosArma?.pistola || 0) >= 3 },
       { acao: 'e8_recarregar', curto: 'Recarregue a arma',
         t: T('Ótimo. Agora recarregue a arma: aperte R.', 'Ótimo. Agora recarregue a arma: aperte (clique) o analógico direito para baixo.', 'Ótimo. Agora recarregue a arma: toque no botão Recarregar.'),
         entrar: () => { pararAlvos(); F.recarregou = false; F.querRecarga = true; if (!S.armaNaMao) sacarArma(true); }, feito: () => F.recarregou },
+      { acao: 'e8_fuzil', curto: 'Fuzil: acerte 3 ameaças',
+        t: T('Agora o fuzil, o mesmo da Favela: aperte 2 (ou X para passar de arma em arma). Segurando o botão do mouse ele atira em rajada; o cano sobe, então dê rajadas curtas e puxe o mouse para baixo. Acerte 3 ameaças.',
+             'Agora o fuzil, o mesmo da Favela: aperte o botão X (controle esquerdo) para trocar de arma. Segurando o gatilho direito ele atira em rajada; o cano sobe, então dê rajadas curtas. Acerte 3 ameaças.',
+             'Agora o fuzil, o mesmo da Favela: toque em Trocar arma. Mantendo o dedo na tela ele atira em rajada; o cano sobe, então dê rajadas curtas. Acerte 3 ameaças.'),
+        entrar: () => { F.querRecarga = false; F.acertosArma = {}; iniciarAlvos(); }, feito: () => (F.acertosArma?.fuzil || 0) >= 3 },
+      { acao: 'e8_precisao', curto: 'Precisão: olhe pela luneta e acerte',
+        t: T('Agora o fuzil de precisão, com luneta: aperte 3. Segure o botão direito do mouse (ou aperte Z) para olhar pela luneta: a cruz mostra onde o tiro vai. É um tiro por vez. Acerte 1 ameaça.',
+             'Agora o fuzil de precisão, com luneta: aperte X até ele aparecer. Leve a luneta perto do olho: a lente mostra a imagem ampliada com a cruz. É um tiro por vez, no gatilho direito. Acerte 1 ameaça.',
+             'Agora o fuzil de precisão, com luneta: toque em Trocar arma até ele aparecer e depois em Mira para olhar pela luneta. A cruz mostra onde o tiro vai. Toque na tela para atirar. Acerte 1 ameaça.'),
+        entrar: () => { F.acertosArma = {}; F.olhouLuneta = false; iniciarAlvos(); }, feito: () => (F.acertosArma?.sniper || 0) >= 1 },
+      { acao: 'e8_granada', curto: 'Lance a granada no fundo do estande',
+        t: T('Por fim, a granada de efeito moral: estouro e clarão que atordoam sem ferir. Olhe para o fundo do estande, longe das pessoas, e aperte G.',
+             'Por fim, a granada de efeito moral: estouro e clarão que atordoam sem ferir. Abra o menu e escolha “Pegar granada”. Ela fica na mão esquerda: segure o gatilho esquerdo (puxa o pino), faça o movimento de arremesso para o fundo do estande e solte.',
+             'Por fim, a granada de efeito moral: estouro e clarão que atordoam sem ferir. Olhe para o fundo do estande, longe das pessoas, e toque em Granada.'),
+        entrar: () => { pararAlvos(); if (mirando) mirar(false); F.granada = false; }, feito: () => F.granada },
       { acao: 'e8_guardar', curto: 'Guarde a arma no coldre',
         t: T('Terminou: arma no coldre. Aperte Q para guardar.', 'Terminou: arma no coldre. Aperte o botão A para guardar.', 'Terminou: arma no coldre. Toque no botão Arma para guardar.'),
-        entrar: () => { F.querRecarga = false; }, feito: () => !S.armaNaMao } ] },
+        entrar: () => { F.querRecarga = false; if (S.granadaNaMao) pegarGranada(false); }, feito: () => !S.armaNaMao && !S.granadaNaMao } ] },
     { nome: 'Ordem verbal', passos: [
       { mudo: true, curto: 'Vá até o instrutor Prado no pátio', t: 'O instrutor Prado vai fazer o papel de uma pessoa em atitude suspeita, no pátio, perto da viatura. Vá até lá.',
         entrar: iniciarOrdem, feito: () => F.pradoChegou && (camera.getWorldPosition(V3), V3.distanceTo(prado().position.clone().setY(V3.y)) < 7) },
@@ -805,7 +1167,8 @@ export async function iniciar(ctx) {
     for (const k of Object.keys(portas)) moverPorta(k, 0, .05);
     for (const it of Object.values(itens)) { it.o.visible = true; it.h.visible = true; }
     if (S.armaNaMao) sacarArma(false);
-    S.municao = CARREGADOR; S.recarregando = false;
+    if (S.granadaNaMao) pegarGranada(false);
+    S.armaTipo = 'pistola'; MUN.pistola = CAP.pistola; MUN.fuzil = CAP.fuzil; MUN.sniper = CAP.sniper; S.municao = CAP.pistola; S.recarregando = false;
     if (ctx.hotspots) ctx.hotspots.visible = false;
     ctx.fecharMarcador?.();
   }
@@ -854,8 +1217,11 @@ export async function iniciar(ctx) {
     if (ei >= 4) b.push({ label: 'Rádio: informar à central', acao: radioCentral });
     if (ei >= 4) b.push({ label: 'Checklist do treinamento', acao: abrirChecklist });
     if (armaLiberada()) {
-      if (S.armaNaMao) b.push({ label: `Recarregar a arma (${S.municao}/${CARREGADOR})`, acao: () => { menu.esconder(); recarregar(); } });
-      b.push({ label: S.armaNaMao ? 'Guardar a arma no coldre' : 'Sacar a arma', acao: () => { menu.esconder(); sacar(!S.armaNaMao); } });
+      if (S.armaNaMao) b.push({ label: `Recarregar: ${NOME_ARMA[S.armaTipo].toLowerCase()} (${S.municao}/${CAP[S.armaTipo]})`, acao: () => { menu.esconder(); recarregar(); } });
+      b.push({ label: S.armaNaMao ? 'Guardar a arma no coldre' : `Sacar: ${NOME_ARMA[S.armaTipo].toLowerCase()}`, acao: () => { menu.esconder(); sacar(!S.armaNaMao); } });
+      b.push(...ORDEM_ARMAS.filter(t => t !== S.armaTipo).map(t => ({ label: 'Trocar para: ' + NOME_ARMA[t].toLowerCase(), acao: () => { menu.esconder(); trocarArma(t); } })));
+      b.push({ label: renderer.xr.isPresenting ? (S.granadaNaMao ? 'Guardar a granada' : 'Pegar granada de efeito moral (mão esquerda)') : 'Lançar granada de efeito moral · tecla G',
+        acao: () => { menu.esconder(); renderer.xr.isPresenting ? pegarGranada(!S.granadaNaMao) : arremessar(); } });
     }
     if (F.lanternaPega) b.push({ label: 'Lanterna (liga/desliga)', acao: () => { ctx.setLanterna(!ctx.lanternaLigada(), camera); menu.esconder(); } });
     b.push({ label: 'Encerrar e ver o relatório', cor: 'rgba(240,80,64,.22)', acao: encerrar }, { label: 'Fechar', acao: () => menu.esconder() });
@@ -871,6 +1237,7 @@ export async function iniciar(ctx) {
     if (!S.ativo) return;
     S.fim = performance.now(); S.ativo = false; calar(); fecharPaineis(); pararAlvos(); mostrarAnel(null); limparOrbes();
     if (S.armaNaMao) sacarArma(false);
+    if (S.granadaNaMao) pegarGranada(false);
     cartao(); mostrarRelatorio(relatorio());
   }
   function relatorio() {
@@ -940,7 +1307,10 @@ export async function iniciar(ctx) {
     }
   }
   function usar(ray, c) {
+    if (!c && rajada.engoliClique) { rajada.engoliClique = false; return true; }      // o clique do fuzil ja disparou a rajada
+    if (mirando && !c) ray.setFromCamera(new THREE.Vector2(0, 0), camera);           // mirando: o tiro vai para o centro da tela
     for (const p of paineis) if (p.clique(ray)) return true;
+    if (S.granadaNaMao && c?.userData.mao === 'left') { armarGranada(); return true; }
     if (S.armaNaMao && (!c || c.userData.mao !== 'left')) return disparar(ray);
     // luzes da estacao 1: clicar tambem vale
     if (S.ativo && ei === 0) { const ho = ray.intersectObjects(orbes.map(o => o.userData.esf), false)[0]; if (ho) { const o = orbes.find(o => o.userData.esf === ho.object); pegarOrbe(o); return true; } }
@@ -971,7 +1341,8 @@ export async function iniciar(ctx) {
     o.userData.ok = true; bip(880 + orbes.filter(x => x.userData.ok).length * 220, .14, .12);
     suave(.35, e => o.scale.setScalar(1 - e)).then(() => { o.visible = false; });
   }
-  function botao(mao) { if (mao === 'right' || !renderer.xr.isPresenting) sacar(!S.armaNaMao); }
+  // botao A (direito) saca/guarda; botao X (esquerdo) troca de arma: pistola, fuzil, fuzil de precisao
+  function botao(mao) { if (mao === 'right' || !renderer.xr.isPresenting) sacar(!S.armaNaMao); else trocarArma(); }
 
   /* ================= quadro ================= */
   let ultimo = performance.now();
@@ -994,7 +1365,7 @@ export async function iniciar(ctx) {
     // alvos: na estacao 8, e depois de concluir, sempre que a pessoa estiver no estande com a arma na mao
     if (S.concluido && !S.ativo) { const quer = noEstande(V) && S.armaNaMao; if (quer && !tiro.ativo) { tiro.ativo = true; tiro.mostrados = 2; tiro.prox = agora + 800; } else if (!quer && tiro.ativo) pararAlvos(); }
     cicloAlvos(agora);
-    if (renderer.xr.isPresenting) for (const g of ctx.grips || []) { const q = !(g.userData.mao === 'right' && S.armaNaMao); if (g.visible !== q) g.visible = q; }
+    if (renderer.xr.isPresenting) for (const g of ctx.grips || []) { const q = !((g.userData.mao === 'right' && S.armaNaMao) || (g.userData.mao === 'left' && S.granadaNaMao)); if (g.visible !== q) g.visible = q; }
     for (const n of Object.values(npcs)) {
       const u = n.userData;
       u.mixer?.update(dt);
@@ -1018,6 +1389,12 @@ export async function iniciar(ctx) {
     if (e.code === 'KeyK') { if (S.ativo && ei === 4 && pi < 2) { legenda('Instrutor', 'Primeiro use o rádio pelo menu (tecla T).', 3); return; } abrirChecklist(); }
     if (e.code === 'KeyQ') sacar(!S.armaNaMao);
     if (e.code === 'KeyR') recarregar();
+    if (e.code === 'Digit1') trocarArma('pistola');
+    if (e.code === 'Digit2') trocarArma('fuzil');
+    if (e.code === 'Digit3') trocarArma('sniper');
+    if (e.code === 'KeyX') trocarArma();
+    if (e.code === 'KeyZ') mirar(!mirando);
+    if (e.code === 'KeyG') arremessar();
   });
   const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Iniciar treinamento'; bt.id = 'bTrein';
   bt.onclick = () => (S.ativo ? abrirMenu() : aviso()); document.getElementById('acoes')?.prepend(bt);
@@ -1031,14 +1408,15 @@ export async function iniciar(ctx) {
   window.__trein = {
     _mon: { legenda, personagem, animar, menu, dialogo, relatorio, rig, camera, estado: S, portas, sacar: on => sacarArma(on), carregarPapeis: () => modelosProntos,
       ocorrencia: () => S.ativo || S.concluido ? { titulo: `Estação ${Math.min(10, ei + 1)} de 10 · ${EST[ei]?.nome || ''}`, n: ei + 1, fatos: [] } : null },   // so para o monitor.js
-    clique: ray => usar(ray), gatilho: (ray, c) => usar(ray, c), botao, recarregar,
+    clique: ray => usar(ray), gatilho: (ray, c) => { if (c) c.userData.apertado = true; return usar(ray, c); }, botao, recarregar,
+    soltar: c => { if (c) c.userData.apertado = false; soltarGranada(c); }, trocarArma, mirar: on => mirar(on ?? !mirando), granada: arremessar,
     apontar, painelAberto: () => paineis.some(p => p.mesh.visible),
     menu: abrirMenu, quadro, estado: S, relatorio,
     marcador: i => { if (S.ativo && ei === 2) { F.marc.add(i); cartao(); } },
     lanterna: on => { if (on && S.ativo && ei === 6 && !F.lanternaPega) legenda('Instrutor', 'Primeiro pegue a lanterna na mesa.', 3); },
     entrouVR: () => { ultimoCartao = ''; cartao(); if (!S.ativo && !espectador) (S.concluido ? telaFinal() : aviso()); else if (S.ativo) { const p = EST[ei]?.passos[pi]; if (p) instruir(por(p.t), ei >= 7 ? 'prado' : 'lima'); } },
     // acesso para testes automatizados e para o instrutor
-    _t: { comecar, encerrar, EST, estacao: () => ei, passo: () => pi, iniciarEstacao, F: () => F, npcs, portas, moverPorta, itens, usarItem, usarPorta, sacar, disparar, recarregar, alvos, tiro, orbes, pegarOrbe,
+    _t: { comecar, encerrar, EST, estacao: () => ei, passo: () => pi, iniciarEstacao, F: () => F, npcs, portas, moverPorta, itens, usarItem, usarPorta, sacar, disparar, recarregar, alvos, tiro, orbes, pegarOrbe, trocarArma, mirar, arremessar, pegarGranada, armarGranada, soltarGranada, lancarGranada, granadas, luneta, camMira, arma, S, mirando: () => mirando,
       conversarLima, ordemVerbal, relatorio, telaFinal, abrirMenu, abrirChecklist, radioCentral, cartao,
       botoes: () => (dialogo.mesh.visible ? dialogo : menu).botoes, painel: () => (dialogo.mesh.visible ? dialogo : menu.mesh.visible ? menu : null) }
   };

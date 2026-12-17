@@ -2,43 +2,221 @@
   "id": "fase00",
   "titulo": "Fase 00 · Treinamento básico",
   "descricao": "Pátio de instrução fictício, de dia, no Rio de Janeiro. Dez estações ensinam os controles e as interações usados nas fases 01 a 06. Cada estação explica, pede a ação e só avança quando o aluno consegue. Nada aqui tira pontos: as observações servem só para orientar.",
-  "aprovacao": { "regra": "concluir as 10 estações", "pontos_minimos": 100, "sem_falha_grave": false },
-  "proxima_fase": { "titulo": "Fase 01 · A Casa em Silêncio", "url": "https://violenciadomestica-kappa.vercel.app" },
+  "aprovacao": {
+    "regra": "concluir as 10 estações",
+    "pontos_minimos": 100,
+    "sem_falha_grave": false
+  },
+  "proxima_fase": {
+    "titulo": "Fase 01 · A Casa em Silêncio",
+    "url": "https://violenciadomestica-kappa.vercel.app"
+  },
   "fases": [
-    { "id": "e1", "nome": "1 · Olhar ao redor", "acoes": [
-      { "id": "e1_olhar", "texto": "Olhou ao redor e encontrou as três luzes", "pontos": 10 } ] },
-    { "id": "e2", "nome": "2 · Andar e girar", "acoes": [
-      { "id": "e2_andar", "texto": "Andou até os dois círculos no chão", "pontos": 6 },
-      { "id": "e2_girar", "texto": "Girou a visão sem sair do lugar", "pontos": 4 } ] },
-    { "id": "e3", "nome": "3 · Marcadores", "acoes": [
-      { "id": "e3_marcadores", "texto": "Leu os três marcadores (viatura, sala e estande)", "pontos": 10 } ] },
-    { "id": "e4", "nome": "4 · Conversar", "acoes": [
-      { "id": "e4_conversar", "texto": "Falou com o instrutor e escolheu a resposta adequada", "pontos": 10 } ],
-      "erros": [ { "id": "obs_resposta", "texto": "Escolheu uma resposta que não cabia (observação, sem desconto)", "pontos": 0 } ] },
-    { "id": "e5", "nome": "5 · Menu, rádio e checklist", "acoes": [
-      { "id": "e5_menu", "texto": "Abriu o menu", "pontos": 3 },
-      { "id": "e5_radio", "texto": "Usou o rádio pelo menu", "pontos": 4 },
-      { "id": "e5_checklist", "texto": "Abriu o checklist", "pontos": 3 } ] },
-    { "id": "e6", "nome": "6 · Porta e objeto", "acoes": [
-      { "id": "e6_porta", "texto": "Abriu a porta da sala de instrução", "pontos": 5 },
-      { "id": "e6_objeto", "texto": "Pegou e leu a prancheta sobre a mesa", "pontos": 5 } ] },
-    { "id": "e7", "nome": "7 · Lanterna", "acoes": [
-      { "id": "e7_pegar", "texto": "Pegou a lanterna", "pontos": 3 },
-      { "id": "e7_ligar", "texto": "Ligou a lanterna no depósito escuro", "pontos": 3 },
-      { "id": "e7_chave", "texto": "Encontrou a chave do estande", "pontos": 4 } ] },
-    { "id": "e8", "nome": "8 · Arma no estande", "acoes": [
-      { "id": "e8_baia", "texto": "Entrou no estande e ocupou a baia", "pontos": 2 },
-      { "id": "e8_sacar", "texto": "Sacou a arma", "pontos": 2 },
-      { "id": "e8_acertos", "texto": "Acertou três alvos que mostravam ameaça", "pontos": 2 },
-      { "id": "e8_recarregar", "texto": "Recarregou a arma", "pontos": 2 },
-      { "id": "e8_guardar", "texto": "Guardou a arma no coldre", "pontos": 2 } ],
-      "erros": [ { "id": "obs_alvo_neutro", "texto": "Disparou num alvo sem ameaça (observação, sem desconto)", "pontos": 0 },
-                 { "id": "obs_disparo_fora", "texto": "Disparou fora dos alvos ou fora da hora (observação, sem desconto)", "pontos": 0 } ] },
-    { "id": "e9", "nome": "9 · Ordem verbal", "acoes": [
-      { "id": "e9_ordem", "texto": "Deu a ordem verbal antes de qualquer uso da força", "pontos": 7 },
-      { "id": "e9_distancia", "texto": "Manteve distância segura ao dar a ordem", "pontos": 3 } ],
-      "erros": [ { "id": "obs_sem_ordem", "texto": "Tentou agir antes da ordem verbal (observação, sem desconto)", "pontos": 0 } ] },
-    { "id": "e10", "nome": "10 · Conclusão", "acoes": [
-      { "id": "e10_concluir", "texto": "Concluiu o treinamento básico", "pontos": 10 } ] }
+    {
+      "id": "e1",
+      "nome": "1 · Olhar ao redor",
+      "acoes": [
+        {
+          "id": "e1_olhar",
+          "texto": "Olhou ao redor e encontrou as três luzes",
+          "pontos": 10
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "nome": "2 · Andar e girar",
+      "acoes": [
+        {
+          "id": "e2_andar",
+          "texto": "Andou até os dois círculos no chão",
+          "pontos": 6
+        },
+        {
+          "id": "e2_girar",
+          "texto": "Girou a visão sem sair do lugar",
+          "pontos": 4
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "nome": "3 · Marcadores",
+      "acoes": [
+        {
+          "id": "e3_marcadores",
+          "texto": "Leu os três marcadores (viatura, sala e estande)",
+          "pontos": 10
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "nome": "4 · Conversar",
+      "acoes": [
+        {
+          "id": "e4_conversar",
+          "texto": "Falou com o instrutor e escolheu a resposta adequada",
+          "pontos": 10
+        }
+      ],
+      "erros": [
+        {
+          "id": "obs_resposta",
+          "texto": "Escolheu uma resposta que não cabia (observação, sem desconto)",
+          "pontos": 0
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "nome": "5 · Menu, rádio e checklist",
+      "acoes": [
+        {
+          "id": "e5_menu",
+          "texto": "Abriu o menu",
+          "pontos": 3
+        },
+        {
+          "id": "e5_radio",
+          "texto": "Usou o rádio pelo menu",
+          "pontos": 4
+        },
+        {
+          "id": "e5_checklist",
+          "texto": "Abriu o checklist",
+          "pontos": 3
+        }
+      ]
+    },
+    {
+      "id": "e6",
+      "nome": "6 · Porta e objeto",
+      "acoes": [
+        {
+          "id": "e6_porta",
+          "texto": "Abriu a porta da sala de instrução",
+          "pontos": 5
+        },
+        {
+          "id": "e6_objeto",
+          "texto": "Pegou e leu a prancheta sobre a mesa",
+          "pontos": 5
+        }
+      ]
+    },
+    {
+      "id": "e7",
+      "nome": "7 · Lanterna",
+      "acoes": [
+        {
+          "id": "e7_pegar",
+          "texto": "Pegou a lanterna",
+          "pontos": 3
+        },
+        {
+          "id": "e7_ligar",
+          "texto": "Ligou a lanterna no depósito escuro",
+          "pontos": 3
+        },
+        {
+          "id": "e7_chave",
+          "texto": "Encontrou a chave do estande",
+          "pontos": 4
+        }
+      ]
+    },
+    {
+      "id": "e8",
+      "nome": "8 · Arma no estande",
+      "acoes": [
+        {
+          "id": "e8_baia",
+          "texto": "Entrou no estande e ocupou a baia",
+          "pontos": 1
+        },
+        {
+          "id": "e8_sacar",
+          "texto": "Sacou a pistola",
+          "pontos": 1
+        },
+        {
+          "id": "e8_acertos",
+          "texto": "Pistola: acertou três alvos que mostravam ameaça",
+          "pontos": 2
+        },
+        {
+          "id": "e8_recarregar",
+          "texto": "Recarregou a arma",
+          "pontos": 1
+        },
+        {
+          "id": "e8_fuzil",
+          "texto": "Fuzil: acertou três ameaças em rajadas curtas",
+          "pontos": 2
+        },
+        {
+          "id": "e8_precisao",
+          "texto": "Fuzil de precisão: acertou uma ameaça pela luneta",
+          "pontos": 1
+        },
+        {
+          "id": "e8_granada",
+          "texto": "Lançou a granada de efeito moral no fundo do estande, longe das pessoas",
+          "pontos": 1
+        },
+        {
+          "id": "e8_guardar",
+          "texto": "Guardou a arma no coldre",
+          "pontos": 1
+        }
+      ],
+      "erros": [
+        {
+          "id": "obs_alvo_neutro",
+          "texto": "Disparou num alvo sem ameaça (observação, sem desconto)",
+          "pontos": 0
+        },
+        {
+          "id": "obs_disparo_fora",
+          "texto": "Disparou ou lançou a granada fora dos alvos ou fora da hora (observação, sem desconto)",
+          "pontos": 0
+        }
+      ]
+    },
+    {
+      "id": "e9",
+      "nome": "9 · Ordem verbal",
+      "acoes": [
+        {
+          "id": "e9_ordem",
+          "texto": "Deu a ordem verbal antes de qualquer uso da força",
+          "pontos": 7
+        },
+        {
+          "id": "e9_distancia",
+          "texto": "Manteve distância segura ao dar a ordem",
+          "pontos": 3
+        }
+      ],
+      "erros": [
+        {
+          "id": "obs_sem_ordem",
+          "texto": "Tentou agir antes da ordem verbal (observação, sem desconto)",
+          "pontos": 0
+        }
+      ]
+    },
+    {
+      "id": "e10",
+      "nome": "10 · Conclusão",
+      "acoes": [
+        {
+          "id": "e10_concluir",
+          "texto": "Concluiu o treinamento básico",
+          "pontos": 10
+        }
+      ]
+    }
   ]
 }

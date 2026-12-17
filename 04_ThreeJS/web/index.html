@@ -49,7 +49,9 @@
   #stick i{position:absolute;left:39px;top:39px;width:50px;height:50px;border-radius:50%;background:rgba(240,163,64,.75);pointer-events:none}
   #botoesToque{position:fixed;right:14px;bottom:84px;display:grid;grid-template-columns:repeat(2,64px);gap:8px;z-index:7}
   #botoesToque button{height:52px;background:rgba(12,15,24,.7);font-size:12px;padding:4px;border-color:rgba(239,233,223,.35)}
-  body.toque #legendaHTML{bottom:226px}
+  #botoesToque .extra{display:none} body.armasLiberadas #botoesToque .extra{display:block}
+  #botoesToque button.on{background:rgba(240,163,64,.55)}
+  body.toque #legendaHTML{bottom:226px} body.toque.armasLiberadas #legendaHTML{bottom:346px}
   body.toque #statusTrein{bottom:auto;top:16px}
   @media (max-width:700px){ #hud{top:10px;left:10px;padding:10px 12px} h1{font-size:18px} #legendaHTML{font-size:15px} }
 </style>
@@ -69,7 +71,8 @@
     <dt>Clique</dt><dd>ler um marcador · falar · abrir porta · pegar objeto</dd>
     <dt>T · K</dt><dd>menu (rádio, checklist) · checklist</dd>
     <dt>F · Q · R</dt><dd>lanterna · sacar/guardar a arma (clique dispara) · recarregar</dd>
-    <dt>VR</dt><dd>analógico esquerdo anda, direito gira · gatilho direito teleporta e usa · Y ou B menu · grip lanterna · A arma · apertar o analógico direito recarrega</dd>
+    <dt>1 2 3 · X · Z · G</dt><dd>pistola, fuzil, fuzil de precisão · trocar de arma · mira (ou botão direito) · granada</dd>
+    <dt>VR</dt><dd>analógico esquerdo anda, direito gira · gatilho direito teleporta e usa · Y ou B menu · grip lanterna · A arma · X troca de arma · apertar o analógico direito recarrega · granada pelo menu, gatilho esquerdo</dd>
     <dt>Celular</dt><dd>arraste para olhar · círculo à esquerda anda · toque para usar · botões à direita</dd>
   </dl>
   <label>Exposição <input id="exp" type="range" min="0.2" max="3" step="0.05" value="1"></label>
@@ -92,6 +95,8 @@
   <div id="botoesToque">
     <button type="button" id="tMenu">Menu</button><button type="button" id="tLant">Lanterna</button>
     <button type="button" id="tArma">Arma</button><button type="button" id="tRec">Recarregar</button>
+    <button type="button" id="tTroca" class="extra">Trocar arma</button><button type="button" id="tMira" class="extra">Mira</button>
+    <button type="button" id="tGran" class="extra">Granada</button>
   </div>
 </div>
 
@@ -115,7 +120,7 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id);
-const VERSAO = '1208-1726';      // carimbada por carimbar_versao.py a cada envio; entra no endereco dos arquivos para o navegador nao usar copia antiga
+const VERSAO = '1217-1617';      // carimbada por carimbar_versao.py a cada envio; entra no endereco dos arquivos para o navegador nao usar copia antiga
 window.__versao = VERSAO; window.__arq = {};
 // endereco de um arquivo com a marca do conteudo dele: muda so quando o arquivo muda (o resto fica guardado no navegador)
 const H = window.__h = p => p + '?h=' + (window.__arq[p] || VERSAO);
@@ -311,7 +316,7 @@ const INFO = [
   { tag: 'Marcador', title: 'Sala de instrução', pos: [P('Marcador_Sala')[0], 2.2, P('Marcador_Sala')[2]],
     body: 'Aqui você vai abrir uma porta, pegar objetos e usar a lanterna no depósito escuro. Portas, gavetas e objetos se usam do mesmo jeito em todas as fases: aponte e clique (ou gatilho).' },
   { tag: 'Marcador', title: 'Estande de tiro', pos: [P('Marcador_Estande')[0], 2.4, P('Marcador_Estande')[2]],
-    body: 'No estande você treina sacar, mirar, atirar, recarregar e guardar a arma. Regra de ouro: só se atira diante de uma ameaça real, e antes de qualquer força vem a ordem verbal.' }
+    body: 'No estande você treina com as armas da Favela: pistola, fuzil em rajada, fuzil de precisão com luneta e granada de efeito moral. Sacar, mirar, atirar, recarregar e guardar. Regra de ouro: só se atira diante de uma ameaça real, e antes de qualquer força vem a ordem verbal.' }
 ];
 const hotspots = new THREE.Group(); scene.add(hotspots);
 const hitMeshes = [];
@@ -386,7 +391,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 const el = renderer.domElement;
-el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, m: 0 }; el.setPointerCapture(e.pointerId); window.__som?.desbloquear?.(); });
+el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, m: 0 }; try { el.setPointerCapture(e.pointerId); } catch (_) { } window.__som?.desbloquear?.(); });
 el.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.m += Math.abs(dx) + Math.abs(dy); const k = TOQUE ? .006 : .004; yaw += dx * k * inverterOlhar; pitch = Math.max(-1.4, Math.min(1.4, pitch + dy * k * inverterOlhar)); });
 el.addEventListener('pointerup', e => {
   if (drag && drag.m < (TOQUE ? 12 : 6)) {
@@ -412,6 +417,9 @@ const stick = { x: 0, y: 0, id: null };
   $('tLant').onclick = () => setLanterna(!lantOn, camera);
   $('tArma').onclick = () => window.__trein?.botao?.('right');
   $('tRec').onclick = () => window.__trein?.recarregar?.();
+  $('tTroca').onclick = () => window.__trein?.trocarArma?.();
+  $('tMira').onclick = () => window.__trein?.mirar?.();
+  $('tGran').onclick = () => window.__trein?.granada?.();
 }
 function desktopMove(dt) {
   let f = 0, s = 0;
@@ -444,6 +452,7 @@ for (const i of [0, 1]) {
     const p = alvoTeleporte(c);
     if (p) { camera.getWorldPosition(V1); rig.position.x += p.x - V1.x; rig.position.z += p.z - V1.z; rig.position.y = p.y; window.__trein?.teleporte?.(); }
   });
+  c.addEventListener('selectend', () => window.__trein?.soltar?.(c));        // fuzil: fim da rajada; granada: arremesso
   c.addEventListener('connected', e => { c.userData.mao = e.data.handedness; });
   // grip (qualquer mao) = lanterna, sempre. O menu do treinamento fica nos botoes Y/B (ver vrMove).
   c.addEventListener('squeezestart', () => { window.__som?.desbloquear?.(); setLanterna(!lantOn, c); });
@@ -539,7 +548,7 @@ addEventListener('keydown', e => { if (e.code === 'KeyM' && window.__som) { somM
 import('./' + H('treinamento.js')).then(m => m.iniciar({
   scene, camera, rig, renderer, hotspots, setLanterna, lanterna, cena: gltf.scene, CFG, iluminar, irPara, irPonto, controles, grips,
   lanternaLigada: () => lantOn, colisao: () => alvosCol, toque: TOQUE, toggleGiro, giroLigado: () => giroOn,
-  setYaw: y => { yaw = y; pitch = 0; }, getYaw: () => yaw, fecharMarcador: () => { panel.visible = false; }
+  setYaw: y => { yaw = y; pitch = 0; }, getYaw: () => yaw, chutarMira: (p, y) => { pitch = Math.min(1.4, pitch + p); yaw += y; }, fecharMarcador: () => { panel.visible = false; }
 })).catch(e => console.error('Treinamento não carregou:', e));
 /* ---------- monitoramento pelo instrutor (portal XPTO VR) ----------
    So carrega com ?monitor=1 (aluno transmite) ou ?espectador=1 (tela do instrutor). Sem isso, nada muda. */
