@@ -147,7 +147,7 @@ async function aluno({ camera, scene, renderer, rig, fase, cenarios = [], modos 
     if (!conexoes.size) return;
     const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
     cam.getWorldPosition(P); cam.getWorldQuaternion(Q);
-    enviar({ tipo: 'pose', p: [r3(P.x), r3(P.y), r3(P.z)], q: [r3(Q.x), r3(Q.y), r3(Q.z), r3(Q.w)], vr: renderer.xr.isPresenting, arma: !!(S.armaNaMao || S.naMao === 'arma') });
+    enviar({ tipo: 'pose', p: [r3(P.x), r3(P.y), r3(P.z)], q: [r3(Q.x), r3(Q.y), r3(Q.z), r3(Q.w)], vr: renderer.xr.isPresenting, arma: !!(S.armaNaMao || S.naMao === 'arma'), armaTipo: S.armaTipo || null, granada: !!S.granadaNaMao });
   }, 50);
 
   // personagens e portas: 10 por segundo
@@ -213,13 +213,14 @@ async function espectador({ camera, scene, renderer, rig, fase }) {
   anel.rotation.x = -Math.PI / 2; scene.add(anel); scene.add(corpo);
 
   let vista = 'aluno', alvoP = null, alvoQ = null, arma = false, armaMostrada = false, portas = {};
+  let armaTipo = null, tipoMostrado = null, granada = false, granadaMostrada = false;      // qual arma (Fase 00: pistola, fuzil, precisao) e granada na mao
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ');
   const espelhos = new Map(); let listaNPC = [];
 
   addEventListener('message', ev => {
     if (!ORIGENS_PORTAL.some(r => r.test(ev.origin))) return;
     const m = ev.data; if (!m || typeof m !== 'object') return;
-    if (m.tipo === 'pose') { alvoP = new THREE.Vector3(...m.p); alvoQ = new THREE.Quaternion(...m.q); arma = !!m.arma; }
+    if (m.tipo === 'pose') { alvoP = new THREE.Vector3(...m.p); alvoQ = new THREE.Quaternion(...m.q); arma = !!m.arma; if (m.armaTipo) armaTipo = m.armaTipo; granada = !!m.granada; }
     else if (m.tipo === 'npcs') { listaNPC = m.lista || []; portas = m.portas || {}; }
     else if (m.tipo === 'vista') vista = m.vista;
   });
@@ -245,7 +246,10 @@ async function espectador({ camera, scene, renderer, rig, fase }) {
     for (const n of scene.children) if (n.name?.startsWith('NPC_')) n.visible = false;
     for (const [k, y] of Object.entries(portas)) { const p = M.portas?.[k]; if (p?.o) p.o.rotation.y = y; }
     const querArma = arma && vista === 'aluno';
+    if (M.arma && armaTipo && armaTipo !== tipoMostrado) { tipoMostrado = armaTipo; try { M.arma(armaTipo); } catch (er) { } }
     if (M.sacar && querArma !== armaMostrada) { armaMostrada = querArma; try { M.sacar(querArma); } catch (er) { } }
+    const querGranada = granada && vista === 'aluno';
+    if (M.granada && querGranada !== granadaMostrada) { granadaMostrada = querGranada; try { M.granada(querGranada); } catch (er) { } }
   }
   setInterval(sincronizar, 150);
 

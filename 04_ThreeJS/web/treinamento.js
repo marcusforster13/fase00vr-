@@ -1406,7 +1406,10 @@ export async function iniciar(ctx) {
   if (!espectador) setTimeout(() => { if (!S.ativo) aviso(); }, 900);
 
   window.__trein = {
-    _mon: { legenda, personagem, animar, menu, dialogo, relatorio, rig, camera, estado: S, portas, sacar: on => sacarArma(on), carregarPapeis: () => modelosProntos,
+    _mon: { legenda, personagem, animar, menu, dialogo, relatorio, rig, camera, estado: S, portas, sacar: on => sacarArma(on),
+      arma: t => { if (!POS_ARMA[t]) return; S.armaTipo = t; S.municao = MUN[t]; mostrarArmaPolicial(); },        // espectador: a mesma arma do aluno
+      granada: on => { if (on && !granadaModelo) return; if (!granadaMaoPronta) { granadaMao.add(granadaModelo.clone()); granadaMaoPronta = true; } camera.add(granadaMao); granadaMao.position.set(-.2, -.2, -.45); granadaMao.visible = on; },
+      carregarPapeis: () => modelosProntos,
       ocorrencia: () => S.ativo || S.concluido ? { titulo: `Estação ${Math.min(10, ei + 1)} de 10 · ${EST[ei]?.nome || ''}`, n: ei + 1, fatos: [] } : null },   // so para o monitor.js
     clique: ray => usar(ray), gatilho: (ray, c) => { if (c) c.userData.apertado = true; return usar(ray, c); }, botao, recarregar,
     soltar: c => { if (c) c.userData.apertado = false; soltarGranada(c); }, trocarArma, mirar: on => mirar(on ?? !mirando), granada: arremessar,
