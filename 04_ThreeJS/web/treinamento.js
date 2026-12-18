@@ -568,6 +568,7 @@ export async function iniciar(ctx) {
       return;
     }
     if (!on && S.recarregando) return;
+    vibrar('right', .25, 35);
     sacarArma(on);
   }
   function mostrarArmaPolicial() {
@@ -595,7 +596,7 @@ export async function iniciar(ctx) {
     if (!S.armaNaMao) { if (S.ativo && ei === 7) legenda('Instrutor', 'Para recarregar, a arma precisa estar na mão.', 3); return; }
     if (S.recarregando || (S.municao >= CAP[S.armaTipo] && !F.querRecarga)) return;
     if (mirando) mirar(false);
-    S.recarregando = true; cartao();
+    S.recarregando = true; cartao(); vibrar('right', .35, 45);
     const som = window.__som, seg = Math.min(4, (som?.tem?.('recarregar_pistola') && som.duracao('recarregar_pistola')) || 1.6) * (S.armaTipo === 'pistola' ? 1 : 1.25);
     if (!som?.tocar('recarregar_pistola', null, false, S.armaTipo === 'pistola' ? null : { ritmo: .85 })) estouro(.08, 2500, .3);
     const rx = arma.rotation.x, rz = arma.rotation.z, gx = S.armaTipo === 'pistola' ? .5 : .3;      // a arma inclina enquanto troca o carregador
@@ -604,9 +605,23 @@ export async function iniciar(ctx) {
     setTimeout(() => { S.municao = CAP[S.armaTipo]; S.recarregando = false; F.recarregou = true; cartao(); }, seg * 1000);
   }
   const rayT = new THREE.Raycaster(); rayT.firstHitOnly = true;
+  /* ---- vibracao: no Quest o controle da mao pedida (sem mao: os dois); no celular o aparelho ---- */
+  function vibrar(mao, forca, ms) {
+    const ses = renderer.xr.isPresenting && renderer.xr.getSession();
+    if (ses) {
+      for (const src of ses.inputSources) {
+        if (mao && src.handedness !== mao) continue;
+        const h = src.gamepad?.hapticActuators?.[0];
+        try { if (h?.pulse) h.pulse(forca, ms); else h?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: forca, weakMagnitude: forca }); } catch (_) { }
+      }
+      return;
+    }
+    if (document.body.classList.contains('toque') && navigator.vibrate) try { navigator.vibrate(Math.round(ms * Math.min(1, forca + .3))); } catch (_) { }
+  }
+  const VIB_TIRO = { pistola: [.75, 55], fuzil: [.55, 32], sniper: [1, 120] };
   function disparar(ray) {
     const agora = performance.now(); if (agora - ultimoTiro < ({ fuzil: 95, sniper: 1300 }[S.armaTipo] || 260) || S.recarregando) return true; ultimoTiro = agora;
-    if (S.municao <= 0) { estouro(.03, 5000, .25); rajada.pc = false; legenda('Instrutor', 'Carregador vazio: recarregue.', 2.5); return true; }
+    if (S.municao <= 0) { estouro(.03, 5000, .25); vibrar('right', .15, 18); rajada.pc = false; legenda('Instrutor', 'Carregador vazio: recarregue.', 2.5); return true; }
     S.municao--;
     // o tiro sai da boca do cano. No computador a arma gira para o ponto mirado; no Quest vale para onde o cano aponta
     if (arma.parent === camera) {
@@ -621,7 +636,7 @@ export async function iniciar(ctx) {
       arma.updateMatrixWorld(true); clarao.getWorldPosition(BOCA);
       rayT.set(BOCA, MIRA.set(0, 0, -1).applyQuaternion(arma.getWorldQuaternion(new THREE.Quaternion())).normalize());
     }
-    somTiro(); acenderFlash(); capsula(); cartao(); recuo(rayT);
+    somTiro(); acenderFlash(); capsula(); cartao(); recuo(rayT); vibrar('right', ...(VIB_TIRO[S.armaTipo] || VIB_TIRO.pistola));
     // pessoas: no treino nunca se atira em pessoa
     const pessoas = Object.values(npcs).filter(n => n.visible);
     const hn = rayT.intersectObjects(pessoas.map(n => n.userData.hit), false)[0];
@@ -758,13 +773,35 @@ export async function iniciar(ctx) {
     if (mirando && passo() === 'e8_precisao') F.olhouLuneta = F.olhouLuneta || lun;
     botoesArmas();
   }
+  /* luneta no Quest: a cena e desenhada uma segunda vez na lente. Para pesar pouco: so a cada quadro quando o olho
+     esta na luneta (longe, a cada 4 quadros), sem refazer as sombras, e se o oculos cair abaixo de 66 quadros/s
+     a imagem da lente fica menor e e redesenhada menos vezes (qualidade automatica) */
+  const MIRA_Q = [{ tam: 320, cada: 1 }, { tam: 240, cada: 2 }, { tam: 176, cada: 3 }];
+  let miraNivel = 0, miraQuadro = 0;
+  const LE = new THREE.Vector3(), OLHO = new THREE.Vector3();
   function renderizarMira() {
     if (!(S.armaNaMao && S.armaTipo === 'sniper' && renderer.xr.isPresenting)) return;
-    const xr = renderer.xr.enabled, ant = renderer.getRenderTarget();
-    luneta.userData.lente.visible = false;
+    const q = MIRA_Q[miraNivel];
+    luneta.userData.lente.getWorldPosition(LE); renderer.xr.getCamera().getWorldPosition(OLHO);
+    const perto = LE.distanceTo(OLHO) < .3;
+    if (++miraQuadro % (perto ? q.cada : 4)) return;
+    const xr = renderer.xr.enabled, ant = renderer.getRenderTarget(), sm = renderer.shadowMap.autoUpdate;
+    luneta.userData.lente.visible = false; renderer.shadowMap.autoUpdate = false;
     renderer.xr.enabled = false; renderer.setRenderTarget(rtMira); renderer.render(scene, camMira);
     renderer.setRenderTarget(ant); renderer.xr.enabled = xr;
-    luneta.userData.lente.visible = true;
+    renderer.shadowMap.autoUpdate = sm; luneta.userData.lente.visible = true;
+  }
+  // medidor de quadros por segundo (vai para a tela do instrutor) e qualidade automatica da luneta
+  const QPS = { n: 0, t0: performance.now(), baixo: 0 };
+  function medirQuadros() {
+    QPS.n++; const agora = performance.now(); if (agora - QPS.t0 < 1000) return;
+    S.qps = Math.round(QPS.n * 1000 / (agora - QPS.t0)); QPS.n = 0; QPS.t0 = agora;
+    const luneteando = renderer.xr.isPresenting && S.armaNaMao && S.armaTipo === 'sniper';
+    QPS.baixo = luneteando && S.qps < 66 ? QPS.baixo + 1 : 0;
+    if (QPS.baixo >= 3 && miraNivel < MIRA_Q.length - 1) {
+      miraNivel++; QPS.baixo = 0; rtMira.setSize(MIRA_Q[miraNivel].tam, MIRA_Q[miraNivel].tam);
+      console.info('[luneta] oculos lento (' + S.qps + ' quadros/s): lente em ' + MIRA_Q[miraNivel].tam + ' px');
+    }
   }
   addEventListener('contextmenu', e => { if (e.target === renderer.domElement) e.preventDefault(); });
   renderer.domElement.addEventListener('pointerdown', e => { if (e.button === 2) mirar(true); });
@@ -783,7 +820,7 @@ export async function iniciar(ctx) {
     S.granadaNaMao = on; S.granadaArmada = false; granadaMao.visible = on; amostras.length = 0; mostrarControle('left', !on);
     if (on) legenda('Equipamento', 'Granada na mão esquerda. Segure o gatilho esquerdo (puxa o pino), faça o movimento e solte para arremessar.', 6);
   }
-  function armarGranada() { S.granadaArmada = true; amostras.length = 0; window.__som?.tocar('algemas', null, false, { vol: .2, dur: .25 }) || bip(2200, .06, .05); }
+  function armarGranada() { S.granadaArmada = true; vibrar('left', .4, 60); amostras.length = 0; window.__som?.tocar('algemas', null, false, { vol: .2, dur: .25 }) || bip(2200, .06, .05); }
   function soltarGranada(c) {
     if (!S.granadaNaMao || !S.granadaArmada || c?.userData.mao !== 'left') return;
     const agora = performance.now(), rec = amostras.filter(a => agora - a.t < 130);
@@ -850,6 +887,7 @@ export async function iniciar(ctx) {
       new THREE.Vector3((Math.random() - .5) * .5, .2 + Math.random() * .3, (Math.random() - .5) * .5));
     // efeito no policial: clarao e zumbido, mais fortes de perto, de frente e com visada direta
     camera.getWorldPosition(V); const d = V.distanceTo(pos);
+    vibrar(null, Math.max(.15, 1 - d / 25), 260);
     if (d < 12 && visto(pos, V)) {
       camera.getWorldDirection(V2); const frente = Math.max(.35, V2.dot(GT.copy(pos).sub(V).normalize()) * .5 + .5);
       const k = Math.min(1, (1 - d / 12) * 1.5) * frente, seg = 1.5 + 4 * k;
@@ -891,6 +929,7 @@ export async function iniciar(ctx) {
     fisicaGranadas(dt);
     // granada na mao no Quest: guarda as ultimas posicoes da mao para medir a velocidade do arremesso
     if (S.granadaNaMao && S.granadaArmada) { granadaMao.getWorldPosition(AM); amostras.push({ t: performance.now(), p: AM.clone() }); if (amostras.length > 30) amostras.shift(); }
+    medirQuadros();
     renderizarMira();
     rajadaQuadro();
   }
@@ -1419,7 +1458,7 @@ export async function iniciar(ctx) {
     lanterna: on => { if (on && S.ativo && ei === 6 && !F.lanternaPega) legenda('Instrutor', 'Primeiro pegue a lanterna na mesa.', 3); },
     entrouVR: () => { ultimoCartao = ''; cartao(); if (!S.ativo && !espectador) (S.concluido ? telaFinal() : aviso()); else if (S.ativo) { const p = EST[ei]?.passos[pi]; if (p) instruir(por(p.t), ei >= 7 ? 'prado' : 'lima'); } },
     // acesso para testes automatizados e para o instrutor
-    _t: { comecar, encerrar, EST, estacao: () => ei, passo: () => pi, iniciarEstacao, F: () => F, npcs, portas, moverPorta, itens, usarItem, usarPorta, sacar, disparar, recarregar, alvos, tiro, orbes, pegarOrbe, trocarArma, mirar, arremessar, pegarGranada, armarGranada, soltarGranada, lancarGranada, granadas, luneta, camMira, arma, S, mirando: () => mirando,
+    _t: { vibrar, miraNivel: () => miraNivel, comecar, encerrar, EST, estacao: () => ei, passo: () => pi, iniciarEstacao, F: () => F, npcs, portas, moverPorta, itens, usarItem, usarPorta, sacar, disparar, recarregar, alvos, tiro, orbes, pegarOrbe, trocarArma, mirar, arremessar, pegarGranada, armarGranada, soltarGranada, lancarGranada, granadas, luneta, camMira, arma, S, mirando: () => mirando,
       conversarLima, ordemVerbal, relatorio, telaFinal, abrirMenu, abrirChecklist, radioCentral, cartao,
       botoes: () => (dialogo.mesh.visible ? dialogo : menu).botoes, painel: () => (dialogo.mesh.visible ? dialogo : menu.mesh.visible ? menu : null) }
   };

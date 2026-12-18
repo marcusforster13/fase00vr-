@@ -147,7 +147,7 @@ async function aluno({ camera, scene, renderer, rig, fase, cenarios = [], modos 
     if (!conexoes.size) return;
     const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
     cam.getWorldPosition(P); cam.getWorldQuaternion(Q);
-    enviar({ tipo: 'pose', p: [r3(P.x), r3(P.y), r3(P.z)], q: [r3(Q.x), r3(Q.y), r3(Q.z), r3(Q.w)], vr: renderer.xr.isPresenting, arma: !!(S.armaNaMao || S.naMao === 'arma'), armaTipo: S.armaTipo || null, granada: !!S.granadaNaMao });
+    enviar({ tipo: 'pose', p: [r3(P.x), r3(P.y), r3(P.z)], q: [r3(Q.x), r3(Q.y), r3(Q.z), r3(Q.w)], vr: renderer.xr.isPresenting, arma: !!(S.armaNaMao || S.naMao === 'arma'), armaTipo: S.armaTipo || null, granada: !!S.granadaNaMao, qps: S.qps || 0 });
   }, 50);
 
   // personagens e portas: 10 por segundo
